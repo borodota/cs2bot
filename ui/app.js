@@ -1,3 +1,4 @@
+import {initDesk,nav,extraNav,sections} from './profiles.js';
 import {Arena, HZ, MAG} from './arena.js';
 import {Tactical} from './map.js';
 import {createElement, Crosshair, Settings2, Radar, Gamepad2, Play, Pause, Square, Timer, RotateCcw, Activity, Box, ScanEye, Download, Trash2} from 'lucide';
@@ -6,16 +7,19 @@ const $=s=>document.querySelector(s);
 const icon=i=>createElement(i).outerHTML;
 const stateNames={patrol:'Патруль',check:'Проверка сигнала',duel:'Атака',aim:'Наведение',down:'Возрождение',cover:'Укрытие',reload:'Перезарядка'};
 let mode='ready',game=new Arena(),speed=1,last=0,partial=0,seed=7123;
-let toastTimer;
+let toastTimer, pov, camera=false;
 function notify(note){
   clearTimeout(toastTimer);$('#toast').textContent=note;$('#toast').hidden=false;
   toastTimer=setTimeout(()=>$('#toast').hidden=true,4400);
 }
 $('#app').innerHTML=`
 <header><div class="brand"><b>${icon(Crosshair)}</b>DropDesk</div>
-<nav><button data-tab="arena" class="selected">${icon(Radar)}Полигон</button><button data-tab="practice">${icon(Gamepad2)}Тренировка CS2</button></nav>
-<small>v0.1 · ALPHA</small></header>
-<section id="arena" class="view">
+<nav>${nav}<button data-tab="arena">${icon(Radar)}Полигон</button><button data-tab="practice">${icon(Gamepad2)}Тренировка CS2</button>${extraNav}</nav>
+<small class="version">v0.2 · ALPHA</small></header>
+<div id="demoBanner" hidden>Деморежим учёта · вымышленные профили и цены · без сохранения и запуска Steam</div>
+<div id="warning" role="alert" hidden></div>
+${sections}
+<section id="arena" class="view" hidden>
   <div class="heading"><div><h1>Бой насмерть</h1><p>Автономная симуляция в приложении • без подключения к CS2</p></div>
   <span class="badge" id="phase">Готов к запуску</span></div>
   <div class="layout">
@@ -23,8 +27,10 @@ $('#app').innerHTML=`
       <div class="toolbar">
       <select id="map" aria-label="Карта"><option value="0">Терминал 07</option><option value="1">Склад 12</option></select>
       <span class="clock">${icon(Timer)}<b id="timer">02:00</b></span>
-      <label class="route"><input id="route" type="checkbox" checked> Маршрут</label></div>
-      <div class="stage"><canvas id="mapView" aria-label="Полигон с ботами, стенами и маршрутом Scout"></canvas></div>
+      <div class="views"><button id="scheme" class="selected" aria-pressed="true">Схема</button><button id="camera" aria-pressed="false">От 1-го лица</button></div></div>
+      <div class="stage"><canvas id="mapView" aria-label="Полигон с ботами, стенами и маршрутом Scout"></canvas>
+      <canvas id="pov" hidden aria-label="Вид от лица Scout"></canvas>
+      <div id="overlay" hidden><div id="reticle"></div><span id="revive"></span><div id="feed"></div></div></div>
       <div class="controls"><button id="play" class="primary">${icon(Play)}Старт</button><button id="pause">${icon(Pause)}Пауза</button>
       <button id="stop">${icon(Square)}Стоп</button><span class="flex"></span><select id="speed" aria-label="Скорость"><option value="0.5">0,5×</option><option selected value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
       <button id="replay" title="Повторить сначала" aria-label="Повторить сначала">${icon(RotateCcw)}</button></div>
@@ -46,7 +52,7 @@ $('#app').innerHTML=`
       </article>
     </aside>
   </div>
-  <article class="score"><h3>${icon(Activity)}Результаты боя</h3><div id="standings"></div></article>
+  <article class="score"><h3>${icon(Activity)}Результаты боя</h3><div id="standings"></div><div class="line summary"><span id="matchStats"></span><label class="route"><input id="route" type="checkbox" checked> Показывать маршрут на схеме</label></div></article>
 </section>
 <section id="practice" class="view" hidden>
   <div class="heading"><div><h1>Тренировка CS2</h1><p>Локальный сервер • без подбора игроков и начисления XP</p></div></div>
@@ -61,10 +67,10 @@ $('#app').innerHTML=`
   <li>Перейдите в наблюдение. Проверьте путь командой <b>mp_bot_ai_bt</b> и ошибки в консоли. Чтобы сравнить со стандартными ботами, используйте <b>exec dropdesk_stock</b>.</li>
   </ol><p>Экспериментальная функция. Игра может отклонить внешний файл KV3. Не отключайте античит или проверку файлов.</p>
   </article>
-  <article class="tune"><h3>${icon(Box)}Профиль CS2</h3>
+  <article class="tune"><h3>${icon(Box)}Профиль CS2</h3><p id="profileInfo"></p>
   <label class="line">Боты<select id="bots"><option>4</option><option>6</option><option selected>8</option><option>10</option><option>12</option><option>14</option></select></label>
   <label class="line">Сложность<select id="level"><option value="0">Легко</option><option value="1">Обычно</option><option value="2">Сложно</option><option value="3" selected>Эксперт</option></select></label>
-  <button id="install" class="primary wide">${icon(Download)}Установить Scout</button><button id="remove" class="wide">${icon(Trash2)}Удалить файлы Scout</button>
+  <button id="install" class="primary wide">${icon(Download)}Установить Scout</button><button id="localStart" class="wide">${icon(Play)}Запустить Dust II</button><button id="remove" class="wide">${icon(Trash2)}Удалить файлы Scout</button>
   </article></div>
 </section>`;
 const mapView=new Tactical($('#mapView'));
@@ -86,7 +92,18 @@ function setMode(m){
 function text(id,v){const el=$(id);if(el.textContent!==String(v))el.textContent=v}
 function fmt(m){return String(m).padStart(2,'0')}
 function draw(){
-  mapView.draw(game,$('#route').checked);
+  if(camera&&pov){
+    pov.draw(game);
+    const a=game.hero,overlay=$('#overlay');
+    overlay.style.boxShadow=a.wound>0?'inset 0 0 85px #df2a2699':'none';
+    $('#reticle').hidden=!a.hp;
+    $('#reticle').classList.toggle('hit',a.hitMarker>0);
+    text('#revive',a.hp?'':'Возрождение через '+Math.ceil(a.respawn)+' с');
+    const feed=game.events.filter(e=>game.frame-e.at<3.2*HZ).slice(0,3).map(e=>game.players[e.by].name+'  ›  '+game.players[e.who].name).join('\n');
+    text('#feed',feed);
+  }else mapView.draw(game,$('#route').checked);
+  text('#matchStats',Math.round(game.hero.metres)+' м   ·   '+game.hero.shots+' выстр.   ·   Лучшая серия — '+game.hero.best);
+
   const a=game.hero,remaining=Math.ceil((game.limit-game.frame)/HZ);
   text('#timer',fmt(Math.floor(remaining/60))+':'+fmt(remaining%60));
   text('#action',stateNames[a.state]);text('#kills',a.kills);text('#deaths',a.deaths);
@@ -105,7 +122,9 @@ function frame(now){
   }
   last=now;requestAnimationFrame(frame);
 }
+const desk=initDesk(notify,()=>{});
 for(const btn of document.querySelectorAll('nav button'))btn.onclick=()=>{
+  desk.switchTab(btn.dataset.tab).catch(err=>notify(String(err)));
   if(mode==='live'&&btn.dataset.tab!=='arena')setMode('paused');
   for(const b of document.querySelectorAll('nav button'))b.classList.toggle('selected',b===btn);
   for(const v of document.querySelectorAll('.view'))v.hidden=v.id!==btn.dataset.tab;
@@ -122,7 +141,9 @@ $('#route').onchange=draw;
 for(const id of ['install','remove']){
   $('#'+id).onclick=async()=>{
     try{
+      if(!window.go?.main?.App)return notify('Для установки используйте DropDesk.exe в обычном режиме');
       const changed=await window.go.main.App.Practice(id==='remove',number('#bots'),number('#level'));
+      if(changed)await desk.refresh();
       if(changed)notify(id==='remove'?'Файлы Scout удалены':'Scout установлен. Теперь запустите CS2');
     }catch(err){notify(String(err))}
   };
@@ -132,3 +153,30 @@ window.addEventListener('resize',draw);
 setMode('ready');
 document.fonts.ready.then(()=>{mapView.cached=null;draw()});
 requestAnimationFrame(frame);
+
+function switchCamera(active){
+  camera=active;
+  $('#pov').hidden=$('#overlay').hidden=!active;
+  $('#mapView').hidden=active;
+  for(const [id,on] of [['#scheme',!active],['#camera',active]]){
+    $(id).classList.toggle('selected',on);
+    $(id).setAttribute('aria-pressed',String(on));
+  }
+  draw();
+}
+$('#scheme').onclick=()=>switchCamera(false);
+$('#camera').onclick=async()=>{
+  try{
+    if(!pov){
+      const {POV}=await import('./firstperson.js');
+      if(!pov)pov=new POV($('#pov'));
+    }
+    switchCamera(true);
+  }catch(e){switchCamera(false);notify('3D недоступно. Проверьте WebGL 2 и драйвер видеокарты. Схема работает без 3D.')}
+};
+$('#pov').addEventListener('webglcontextlost',()=>{switchCamera(false);notify('Видеодрайвер прервал 3D. Включена схема.')});
+
+$('#localStart').onclick=async()=>{
+  if(!window.go?.main?.App)return notify('Для запуска нужен DropDesk.exe');
+  try{await window.go.main.App.LaunchPractice('de_dust2');notify('Запрос локальной тренировки передан в Steam')}catch(e){notify(String(e))}
+};
