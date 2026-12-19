@@ -37,11 +37,11 @@ func main() {
 	must(err)
 	must(rs.SetIcon(winres.ID(1), icon))
 	var info version.Info
-	info.FileVersion = [4]uint16{0, 3, 1, 0}
+	info.FileVersion = [4]uint16{0, 4, 0, 0}
 	info.ProductVersion = info.FileVersion
 	info.Flags.Prerelease = true
 	for _, lang := range []uint16{0x409, 0x419} {
-		for k, v := range map[string]string{version.ProductName: "DropDesk", version.FileDescription: "DropDesk - CS2 Deathmatch", version.OriginalFilename: "DropDesk.exe", version.FileVersion: "0.3.1", version.ProductVersion: "0.3.1"} {
+		for k, v := range map[string]string{version.ProductName: "DropDesk", version.FileDescription: "DropDesk - CS2 Deathmatch", version.OriginalFilename: "DropDesk.exe", version.FileVersion: "0.4.0", version.ProductVersion: "0.4.0"} {
 			info.Set(lang, k, v)
 		}
 	}

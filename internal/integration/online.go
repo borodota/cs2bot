@@ -124,7 +124,7 @@ func (d *Directory) load(ctx context.Context) ([]Server, error) {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "DropDesk/0.3 (CS2 server selector)")
+	request.Header.Set("User-Agent", "DropDesk/0.4 (CS2 server selector)")
 	resp, err := d.client.Do(request)
 	if err != nil {
 		return nil, errors.New("Не удалось открыть WarmupServer. Введите адрес вручную")
@@ -186,7 +186,7 @@ func staticServers(ctx context.Context) ([]Server, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "text/html")
-	req.Header.Set("User-Agent", "DropDesk/0.3 (CS2 server selector)")
+	req.Header.Set("User-Agent", "DropDesk/0.4 (CS2 server selector)")
 	resp, err := client().Do(req)
 	if err != nil {
 		return nil, errors.New("Не удалось открыть WarmupServer. Можно вставить адрес вручную")

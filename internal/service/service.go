@@ -216,11 +216,24 @@ func (s *Service) sample(at int64, p platform.Processes, g integration.Telemetry
 		s.enqueue(alias + d.note)
 	}
 	if d.launch != "" {
-		if err := s.host.OpenSteam(d.launch == "game"); err != nil {
+		if err := s.queueLaunch(d.launch == "game", st.Run.Current); err != nil {
 			_ = s.commit(func(r *desk.Record) error { r.State.Pause(at, err.Error()); return nil })
 			s.enqueue("Не удалось запустить клиент. Проверьте журнал DropDesk")
 		}
 	}
+}
+
+// Queue runs can request the official preference only. No public address or
+// practice commands are carried over from a previous single-account launch.
+func (s *Service) queueLaunch(game bool, id string) error {
+	if !game {
+		return s.host.OpenSteam(false)
+	}
+	client, ok := s.host.(launcher)
+	if !ok {
+		return errors.New("Запуск CS2 доступен в Windows")
+	}
+	return client.StartOnline(integration.Destination{Kind: integration.Official}, id)
 }
 
 func (s *Service) enqueue(note string) {
@@ -535,7 +548,7 @@ func (s *Service) external(op string) error {
 		} else {
 			s.track.openedSteam = true
 		}
-		if err := s.host.OpenSteam(op == "openGame"); err != nil {
+		if err := s.queueLaunch(op == "openGame", s.record.State.Run.Current); err != nil {
 			return err
 		}
 		s.log("info", "Запрос запуска передан Steam")

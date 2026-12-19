@@ -5,7 +5,7 @@ from pathlib import Path
 import shutil
 import urllib.request
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 URL = "http://127.0.0.1:32921"
 SHOTS = os.environ.get("DROPDESK_SHOTS")
@@ -34,6 +34,68 @@ def demo_page(browser, errors):
     target = page.locator('#profiles [data-id="76561198000003654"]')
     target.wait_for()
     assert "Проверка <HTML>" in target.inner_text()
+    page.click("[data-tab=queue]")
+    page.wait_for_selector(".queueRow")
+    entry = page.locator('.queueRow[data-key="76561198000003654"]')
+    entry.locator("[data-act=xp]").click()
+    page.click("#form summary")
+    page.fill("#ocrText", "Текущий опыт: 1 852. Вам доступны бесплатные награды.")
+    page.click("#extract")
+    assert page.input_value("#bookXP") == "1852"
+    assert page.is_checked("#bookReady")
+    page.click("#form [type=submit]")
+    page.wait_for_selector("dialog[open]", state="detached")
+    assert "Доступен" in entry.inner_text()
+    count = page.locator(".queueRow").count()
+    for target_pos in reversed(range(count - 1)):
+        entry.locator("[data-act=up]").click()
+        expect(page.locator(".queueRow").nth(target_pos)).to_have_attribute("data-key","76561198000003654")
+    assert page.locator(".queueRow").first.get_attribute("data-key") == "76561198000003654"
+    page.click('#queue [data-act=start]')
+    page.wait_for_selector(".queueCurrent")
+    assert "Проверка <HTML>" in page.locator(".queueCurrent").inner_text()
+    page.click('#queue [data-act=pause]')
+    page.wait_for_selector('#queue [data-act=start]:enabled')
+    page.click('#queue [data-act=start]')
+    page.wait_for_selector('#queue [data-act=pause]:enabled')
+    entry.locator("[data-act=items]").click()
+    page.locator(".itemName").first.fill("Киловатт")
+    expect(page.locator("#suggest0 option").first).to_have_attribute("value", "Kilowatt Case")
+    page.click("#example")
+    page.locator(".itemPrice").nth(2).fill("")
+    page.click("#bestPair")
+    assert "нужны" in page.inner_text("#suggestion")
+    page.click("#example")
+    page.click("#bestPair")
+    expect(page.locator("#suggestion")).to_contain_text("56,55")
+    assert page.locator(".itemSelect:checked").count() == 2
+    assert page.locator(".itemSelect").nth(3).is_checked()
+    assert not page.locator(".itemSelect").nth(1).is_checked()
+    page.check('#form [name=confirm]')
+    page.click("#form button[type=submit]")
+    page.wait_for_selector("dialog[open]", state="detached")
+    assert "Получен" in entry.inner_text()
+    assert "Проверка <HTML>" not in page.locator(".queueCurrent").inner_text()
+    before_skip = page.locator(".queueCurrent").get_attribute("data-key")
+    page.click('#queue [data-act=skip]')
+    expect(page.locator(".queueCurrent")).not_to_have_attribute("data-key", before_skip)
+    page.click('#queue [data-act=stop]')
+    page.wait_for_selector('#queue [data-act=stop]:disabled')
+    page.click('[data-tab=history]')
+    page.wait_for_selector(".record")
+    record = page.locator(".record").first
+    assert "Gallery Case" in record.inner_text() and "Fever Case" in record.inner_text()
+    record.locator('[data-act=sale]').first.click()
+    page.fill('#form [name=amount]', "10,52")
+    page.click("#form button[type=submit]")
+    page.wait_for_selector("dialog[open]", state="detached")
+    assert "24,52" in page.locator(".numbers").inner_text()
+    record.locator('[data-act=undo]').click()
+    page.click("#form button[type=submit]")
+    page.wait_for_selector("dialog[open]", state="detached")
+    assert "14,00" in page.locator(".numbers").inner_text()
+    page.click('[data-tab=profiles]')
+
     target.locator("[data-op=edit]").click()
     page.click("#deleteAccount")
     page.click("#form button[type=submit]")
@@ -152,4 +214,4 @@ if __name__ == "__main__":
         simulated_bridge(browser, failures)
         browser.close()
         assert not failures, failures
-        print("PASS demo, account editing, official request, community chooser, tracking and viewport widths")
+        print("PASS demo, queue, XP, recommendations, drop, sale, undo, account editing, official request, community chooser, tracking and viewport widths")

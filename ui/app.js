@@ -15,7 +15,7 @@ function notify(note){
 $('#app').innerHTML=`
 <header><div class="brand"><b>${icon(Crosshair)}</b>DropDesk</div>
 <nav>${nav}<button data-tab="arena">${icon(Radar)}Полигон</button><button data-tab="practice">${icon(Gamepad2)}Тренировка CS2</button>${extraNav}</nav>
-<small class="version">v0.3.1 · ALPHA</small></header>
+<small class="version">v0.4.0 · ALPHA</small></header>
 <div id="demoBanner" hidden>Деморежим учёта · вымышленные профили и цены · без сохранения и запуска Steam</div>
 <div id="warning" role="alert" hidden></div>
 ${sections}

@@ -236,3 +236,42 @@ func TestAttachDoesNotLaunchAndOptionalGSI(t *testing.T) {
 		t.Fatal(s.play, h.attempts)
 	}
 }
+
+func TestQueueOpensOnlyMatchingUserAndSkipsClaimed(t *testing.T) {
+	s, h, at, r := setupLaunch(t)
+	const other = "76561198000003655"
+	if _, err := s.Call("add", `{"name":"Другой","id":"76561198000003655"}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Call("start", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	h.obs = platform.Processes{Steam: true, ID: other}
+	tick := func() { *at += 4; s.sample(*at, h.obs, integration.Telemetry{}) }
+	tick()
+	tick()
+	if len(h.attempts) > 0 {
+		t.Fatal(h.attempts)
+	}
+	h.obs.ID = r.ID
+	tick()
+	tick()
+	tick()
+	if len(h.attempts) != 1 || !strings.HasPrefix(h.attempts[0], "dm official ") {
+		t.Fatal(h.attempts)
+	}
+	if _, err := s.Call("mark", fmt.Sprintf(`{"id":"%s","week":%d,"confirm":true}`, r.ID, s.record.State.Week)); err != nil {
+		t.Fatal(err)
+	}
+	tick()
+	tick()
+	if s.record.State.Run.Current != other || len(h.attempts) != 1 {
+		t.Fatal(s.record.State.Run, h.attempts)
+	}
+	h.obs.ID = other
+	tick()
+	tick()
+	if len(h.attempts) != 2 || !strings.HasSuffix(h.attempts[1], other) {
+		t.Fatal(h.attempts)
+	}
+}

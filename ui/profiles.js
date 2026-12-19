@@ -19,7 +19,7 @@ export async function api(op,body={}){
   throw new Error('Для работы с аккаунтами откройте DropDesk.exe');
 }
 const phases={steam:'Запуск Steam',login:'Войдите в Steam',verify:'Проверка SteamID',start:'Запуск CS2',game:'Игра открыта',dm:'В матче DM',loaded:'Карта DM',warmup:'Разминка',over:'Матч окончен',menu:'Главное меню',other:'Другой режим',mismatch:'Другой аккаунт',error:'Ошибка запуска',ended:'Игра закрыта'};
-export const nav=`<button data-tab="profiles" class="selected">${icon(Users)}Аккаунты</button>`;
+export const nav=`<button data-tab="profiles" class="selected">${icon(Users)}Аккаунты</button><button data-tab="queue">${icon(ListOrdered)}Очередь</button><button data-tab="history">${icon(Archive)}История</button>`;
 export const extraNav=`<button data-tab="log">${icon(History)}Журнал</button><button data-tab="settings" title="Настройки" aria-label="Настройки">${icon(Cog)}</button>`;
 export const sections=`
 <section id="profiles" class="view">
@@ -84,8 +84,8 @@ export function form(title,content,submit,handler,options={}){
     const b=f.querySelector('[type=submit]');
     if(b.disabled)return;
     b.disabled=true;$('#formError').textContent='';
-    try{if(await handler(new FormData(f))!==false)dialog.close()}
-    catch(err){$('#formError').textContent=String(err?.message||err)}
+    try{if(await handler(new FormData(f))!==false&&b.isConnected)dialog.close()}
+    catch(err){if(b.isConnected)$('#formError').textContent=String(err?.message||err)}
     finally{b.disabled=false}
   };
   dialog.showModal();
@@ -93,7 +93,7 @@ export function form(title,content,submit,handler,options={}){
 
 export function initDesk(notify,onView){
   const online=setupOnline({$,all,api,esc,form,notify});
-  let s,active='profiles',selected='',busy=false,renderKey='',rev=0;
+  let s,active='profiles',selected='',busy=false,renderKey='',rev=0,inflight=0;
   let ledger;
   const frozen=()=>s?.play?.id&&!['ended','error'].includes(s.play.phase);
   const go=tab=>$('nav [data-tab="'+tab+'"]').click();
@@ -107,7 +107,7 @@ export function initDesk(notify,onView){
     const stamp=JSON.stringify([active,s,selected]);
     if(stamp===renderKey)return;
     renderKey=stamp;
-    $('.version').textContent=s.demo?'ДЕМО':'v0.3.1 · ALPHA';
+    $('.version').textContent=s.demo?'ДЕМО':'v0.4.0 · ALPHA';
     $('#demoBanner').hidden=!s.demo;
     $('#warning').textContent=s.live.warning;$('#warning').hidden=!s.live.warning;
     if(active==='profiles')drawAccounts();
@@ -117,20 +117,23 @@ export function initDesk(notify,onView){
 
   async function change(op,data={}){
     const stamp=++rev;
-    const result=await api(op,data);
-    if(stamp===rev)update(result);
-    return result;
+    inflight++;
+    try{
+      const result=await api(op,data);
+      if(stamp===rev)update(result);
+      return result;
+    }finally{inflight--}
   }
 
   async function refresh(){
-    if(busy||$('#dialog').open)return;
+    if(busy||inflight||$('#dialog').open)return;
     try{await change('snapshot')}
     catch(e){$('#warning').hidden=false;$('#warning').textContent=String(e?.message||e)}
   }
 
   function drawAccounts(){
     const a=s.accounts.find(a=>a.id===selected);
-    const playing=frozen();
+    const playing=frozen(),inQueue=s.run.mode==='running';
     $('#profileCount').textContent=s.accounts.length;
     $('[data-op=import]').disabled=s.demo;
     $('#steamStatus').textContent=s.demo?'Тестовый список':s.live.id?'Steam открыт':s.live.steam?'Ожидается вход':'Steam закрыт';
@@ -142,7 +145,7 @@ export function initDesk(notify,onView){
       <span class="name"><b>${esc(p.name)}</b><small>${p.id}</small></span></button>
       <span class="pill ${p.id===s.live.id?'green':''}">${p.id===s.play.id&&playing?phases[s.play.phase]:p.id===s.live.id?'В Steam':hasDrop(s,p.id)?'Дроп получен':'В списке'}</span>
       <button data-op="edit" title="Изменить" class="subtle" aria-label="Изменить ${esc(p.name)}">${icon(Pencil)}</button>
-      <button data-op="play" class="playOne ${p.id===selected?'primary':''}" ${(playing||s.demo)?'disabled':''}>${icon(Play)}${s.live.gamePID&&!s.demo?'Следить':'Играть'}</button>
+      <button data-op="play" class="playOne ${p.id===selected?'primary':''}" ${(playing||s.demo||inQueue)?'disabled':''}>${icon(Play)}${s.live.gamePID&&!s.demo?'Следить':'Играть'}</button>
     </div>`).join(''):`
     <div class="empty"><div class="emptyIcon">${icon(UserRoundPlus)}</div><h2>Добавьте первый аккаунт</h2>
       <p>Импортируйте сохранённые профили из Steam или укажите SteamID64 и псевдоним вручную.</p>
@@ -151,7 +154,7 @@ export function initDesk(notify,onView){
     </div>`;
     const q=s.play, tel=s.live.telemetry, stats=q.gsi&&q.phase==='dm'&&tel?.id===q.id&&q.id===s.live.id&&tel?.stats;
     const watch=!!s.live.gamePID&&!s.demo;
-    online.lock(!!playing||watch,s.demo);
+    online.lock(!!playing||watch||inQueue,s.demo);
     const activity=stats?`<div class="matchStats">${[['Убийства',stats.kills],['Смерти',stats.deaths],['Помощь',stats.assists],['Очки',stats.score]].map(([k,v])=>`<span><b>${v}</b>${k}</span>`).join('')}</div>`:'';
     const name=esc(s.accounts.find(p=>p.id===q.id)?.name||'');
     const beforeLaunch=['steam','verify','login'].includes(q.phase);
@@ -160,7 +163,9 @@ export function initDesk(notify,onView){
       <button class="wide" data-op="cancelPlay">${icon(Square)}${beforeLaunch?'Отменить запуск':'Закончить наблюдение'}</button>`:`
       ${watch?'<p>CS2 уже открыта. Для нового запуска закройте игру. Открытый матч можно отслеживать через установленный GSI.</p>':''}
       <button class="primary wide" data-op="play" ${a&&!s.demo?'':'disabled'}>${icon(Play)}${watch?'Следить за CS2':s.demo?'Запуск отключён в демо':'Играть в CS2'}</button>`);
-    if(!playing&&!watch&&!s.demo&&!s.live.gameDir)$('#activeLaunch').innerHTML+='<button data-go="settings" class="subtle wide">Указать папку CS2 для GSI</button>';
+    if(inQueue)$('#activeLaunch').innerHTML='<p>Очередь уже запущена. Для отдельного запуска поставьте её на паузу.</p><button class="wide" data-go="queue">Открыть очередь</button>';
+    $('#dmGuide').closest('article').hidden=!!(inQueue||watch && (!playing||q.watch||['dm','over','loaded','warmup'].includes(q.phase)));
+    if(!playing&&!watch&&!s.demo&&!s.live.gameDir&&!inQueue)$('#activeLaunch').innerHTML+='<button data-go="settings" class="subtle wide">Указать папку CS2 для GSI</button>';
   }
   function updatePractice(s){
     const info=$('#profileInfo');

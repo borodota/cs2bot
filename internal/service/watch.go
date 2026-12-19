@@ -101,11 +101,14 @@ func (t *tracker) decide(at int64, s desk.State, p platform.Processes, g integra
 	if g.Menu() {
 		return decision{phase: "menu", note: "Обнаружено меню CS2. Выберите «Бой насмерть» и начните поиск"}
 	}
-	if g.DM() {
+	if g.DM() && g.Map != "" {
 		if g.Phase == "gameover" {
 			return decision{phase: "over", note: "Матч DM окончен. Проверьте опыт и доступность набора в CS2", alert: true}
 		}
-		return decision{phase: "dm", note: "Загружена карта Deathmatch. Опыт проверяйте после завершения матча"}
+		if g.Phase == "warmup" || g.Activity != "playing" {
+			return decision{phase: "loaded", note: "Карта Deathmatch загружена. Ожидается участие игрока"}
+		}
+		return decision{phase: "dm", note: "Участие в Deathmatch подтверждено. Опыт проверяйте после завершения матча"}
 	}
 	if g.Map != "" {
 		return decision{phase: "other", note: "Загружен другой режим игры"}
