@@ -1,5 +1,5 @@
-import {createElement, ArrowDown,ArrowUp,UserRoundPlus, Users,Plus,ChevronRight, Gamepad2,UserRound, Play,Settings2,X, Power, Pencil, Check, CircleHelp, RefreshCw, FolderOpen, Trash2, Download, ClipboardList, Archive, ListOrdered, Cog, Pause, Square, SkipForward, Gift, Clock, History} from 'lucide';
-
+import {setupOnline} from './online.js';
+import {createElement, UserRoundPlus, Users,Plus,ChevronRight, Globe,UserRound, Play,X, Pencil, CircleHelp, Trash2, Download, ListOrdered, Cog, Square, History, Archive} from 'lucide';
 export const $=s=>document.querySelector(s);
 export const all=s=>[...document.querySelectorAll(s)];
 export const icon=i=>createElement(i).outerHTML;
@@ -18,14 +18,12 @@ export async function api(op,body={}){
   }
   throw new Error('Для работы с аккаунтами откройте DropDesk.exe');
 }
-const maps=['de_dust2','de_mirage','de_inferno','de_ancient','de_nuke','de_anubis'];
-const titles=['Dust II','Mirage','Inferno','Ancient','Nuke','Anubis'];
-const phases={steam:'Запуск Steam',login:'Войдите в Steam',verify:'Проверка SteamID',start:'Запуск CS2',game:'Игра открыта',dm:'Deathmatch',menu:'Главное меню',other:'Проверьте карту',mismatch:'Другой аккаунт',error:'Ошибка запуска',ended:'Игра закрыта'};
+const phases={steam:'Запуск Steam',login:'Войдите в Steam',verify:'Проверка SteamID',start:'Запуск CS2',game:'Игра открыта',dm:'В матче DM',loaded:'Карта DM',warmup:'Разминка',over:'Матч окончен',menu:'Главное меню',other:'Другой режим',mismatch:'Другой аккаунт',error:'Ошибка запуска',ended:'Игра закрыта'};
 export const nav=`<button data-tab="profiles" class="selected">${icon(Users)}Аккаунты</button>`;
 export const extraNav=`<button data-tab="log">${icon(History)}Журнал</button><button data-tab="settings" title="Настройки" aria-label="Настройки">${icon(Cog)}</button>`;
 export const sections=`
 <section id="profiles" class="view">
-  <div class="heading"><div><h1>Аккаунты</h1><p>Выберите профиль Steam для локального Deathmatch.</p></div>
+  <div class="heading"><div><h1>Аккаунты</h1><p>Выберите профиль Steam для игры в Deathmatch.</p></div>
     <div class="tools"><button data-op="import">${icon(Download)}Импорт Steam</button><button class="primary" data-op="add">${icon(Plus)}Добавить аккаунт</button></div></div>
   <div class="layout profileLayout">
     <article class="profilesPanel">
@@ -34,20 +32,35 @@ export const sections=`
     </article>
     <aside>
       <article class="tune launchPanel">
-        <h3>${icon(Gamepad2)}Локальный DM</h3>
+        <h3>${icon(Globe)}DM с игроками</h3>
         <div id="selectedName"></div>
         <div id="dmSetup">
-        <label class="line">Карта<select id="dmMap">${maps.map((m,i)=>`<option value="${m}">${titles[i]}</option>`).join('')}</select></label>
-        <label class="line">Боты<select id="dmCount">${[2,4,6,8,10,12,14].map(n=>`<option ${n===8?'selected':''}>${n}</option>`).join('')}</select></label>
-        <label class="line">Сложность<select id="dmDifficulty">${['Легко','Обычно','Сложно','Эксперт'].map((n,i)=>`<option value="${i}" ${i===3?'selected':''}>${n}</option>`).join('')}</select></label>
-        <div class="checks"><label><input id="dmGSI" type="checkbox" checked> Отслеживать режим через GSI</label>
-        <label title="Имя из списка Steam передаётся параметром -login без пароля и может быть видно в командной строке процесса."><input id="dmHint" type="checkbox" checked> Подсказать Steam имя входа</label></div></div>
-        <div id="activeLaunch"></div>
-        <p>«Играть» установит профиль Scout и откроет локальную карту. За ботов играет серверный ИИ. Ваш персонаж остаётся под вашим управлением.</p>
+          <div class="serverTypes" role="group" aria-label="Способ подключения">
+            <button type="button" id="officialDM" aria-pressed="true">Подбор Valve</button>
+            <button type="button" id="publicDM" aria-pressed="false">Сообщество</button>
+          </div>
+          <div id="matchPreferences">
+           <label class="line">Группа карт<select id="dmGroup" aria-label="Группа карт">
+             <option value="">Как в CS2</option><option value="mg_casualalpha">Альфа</option>
+             <option value="mg_casualdelta">Дельта</option><option value="mg_casualsigma">Сигма</option>
+             <option value="mg_hostage">Заложники</option><option value="mg_de_cbble">Cobblestone</option>
+           </select></label>
+           <p id="groupNote"></p>
+          </div>
+          <div id="serverPreferences" hidden>
+           <label class="field">Публичный сервер CS2<input id="serverAddress" placeholder="IPv4:порт" maxlength="64" autocomplete="off" spellcheck="false"></label>
+           <button class="subtle" type="button" id="chooseServer">${icon(ListOrdered)}Выбрать из WarmupServer</button>
+           <p id="serverDetails"></p>
+          </div>
+          <div class="checks">
+           <label><input id="dmGSI" type="checkbox" checked> Показывать режим и счёт через GSI</label>
+           <label title="Имя из списка Steam передаётся параметром -login без пароля и может быть видно в командной строке процесса."><input id="dmHint" type="checkbox" checked> Подсказать Steam имя входа</label>
+          </div>
+        </div>
+        <div id="activeLaunch" aria-live="polite"></div>
+        <p id="limitNote"></p>
       </article>
-      <article class="note"><h3>${icon(CircleHelp)}Как наблюдать</h3>
-        <p>После загрузки карты выберите наблюдение. Если настройки не применились, введите в консоли <b>exec dropdesk_dm</b>.</p>
-        <button data-go="practice" class="subtle">Инструкция для CS2 ${icon(ChevronRight)}</button></article>
+      <article class="note"><h3>${icon(CircleHelp)}<span id="guideTitle"></span></h3><div id="dmGuide"></div></article>
     </aside>
   </div>
 </section>
@@ -79,7 +92,7 @@ export function form(title,content,submit,handler,options={}){
 }
 
 export function initDesk(notify,onView){
-  const preview=location.host==='127.0.0.1:32921';
+  const online=setupOnline({$,all,api,esc,form,notify});
   let s,active='profiles',selected='',busy=false,renderKey='',rev=0;
   let ledger;
   const frozen=()=>s?.play?.id&&!['ended','error'].includes(s.play.phase);
@@ -89,11 +102,12 @@ export function initDesk(notify,onView){
     s=data;
     for(const key of ['accounts','history','log'])s[key]??=[];
     s.run.skipped??=[];s.play??={};
+    if(frozen())selected=s.play.id;
     if(!s.accounts.some(a=>a.id===selected))selected=s.accounts.find(a=>a.id===s.live.id)?.id||s.accounts[0]?.id||'';
     const stamp=JSON.stringify([active,s,selected]);
     if(stamp===renderKey)return;
     renderKey=stamp;
-    $('.version').textContent=s.demo?'ДЕМО':'v0.2 · ALPHA';
+    $('.version').textContent=s.demo?'ДЕМО':'v0.3 · ALPHA';
     $('#demoBanner').hidden=!s.demo;
     $('#warning').textContent=s.live.warning;$('#warning').hidden=!s.live.warning;
     if(active==='profiles')drawAccounts();
@@ -118,6 +132,7 @@ export function initDesk(notify,onView){
     const a=s.accounts.find(a=>a.id===selected);
     const playing=frozen();
     $('#profileCount').textContent=s.accounts.length;
+    $('[data-op=import]').disabled=s.demo;
     $('#steamStatus').textContent=s.demo?'Тестовый список':s.live.id?'Steam открыт':s.live.steam?'Ожидается вход':'Steam закрыт';
     $('#selectedName').innerHTML=a?`<div class="picked">${icon(UserRound)}<b>${esc(a.name)}</b></div>`:`<p>Профиль не выбран</p>`;
     $('#accountRows').innerHTML=s.accounts.length?s.accounts.map(p=>`
@@ -127,34 +142,46 @@ export function initDesk(notify,onView){
       <span class="name"><b>${esc(p.name)}</b><small>${p.id}</small></span></button>
       <span class="pill ${p.id===s.live.id?'green':''}">${p.id===s.play.id&&playing?phases[s.play.phase]:p.id===s.live.id?'В Steam':hasDrop(s,p.id)?'Дроп получен':'В списке'}</span>
       <button data-op="edit" title="Изменить" class="subtle" aria-label="Изменить ${esc(p.name)}">${icon(Pencil)}</button>
-      <button data-op="play" class="playOne ${p.id===selected?'primary':''}" ${playing?'disabled':''}>${icon(Play)}Играть</button>
+      <button data-op="play" class="playOne ${p.id===selected?'primary':''}" ${(playing||s.demo)?'disabled':''}>${icon(Play)}${s.live.gamePID&&!s.demo?'Следить':'Играть'}</button>
     </div>`).join(''):`
     <div class="empty"><div class="emptyIcon">${icon(UserRoundPlus)}</div><h2>Добавьте первый аккаунт</h2>
       <p>Импортируйте сохранённые профили из Steam или укажите SteamID64 и псевдоним вручную.</p>
       <button data-op="add" class="primary">${icon(Plus)}Добавить аккаунт</button>
       <button data-op="openSteam" class="subtle">Открыть Steam ${icon(ChevronRight)}</button>
     </div>`;
-    for(const field of all('#dmSetup select,#dmSetup input'))field.disabled=!!playing;
-    $('#activeLaunch').innerHTML=`${s.play.id?`<div class="playState"><strong>${esc(phases[s.play.phase])} · ${esc(s.accounts.find(p=>p.id===s.play.id)?.name)}</strong><p>${esc(s.play.note)}</p></div>`:''}
-      ${playing?`<button class="wide" data-op="cancelPlay">${icon(Square)}${['steam','verify','login'].includes(s.play.phase)?'Отменить запуск':'Закончить наблюдение'}</button>`:
-      `<button class="primary wide" data-op="play" ${a?'':'disabled'}>${icon(Play)}Играть</button>`}`;
-    if(!s.demo&&!s.live.gameDir)$('#activeLaunch').innerHTML+='<button data-go="settings" class="subtle wide">Указать папку CS2</button>';
+    const q=s.play, tel=s.live.telemetry, stats=q.gsi&&q.phase==='dm'&&tel?.id===q.id&&q.id===s.live.id&&tel?.stats;
+    const watch=!!s.live.gamePID&&!s.demo;
+    online.lock(!!playing||watch,s.demo);
+    const activity=stats?`<div class="matchStats">${[['Убийства',stats.kills],['Смерти',stats.deaths],['Помощь',stats.assists],['Очки',stats.score]].map(([k,v])=>`<span><b>${v}</b>${k}</span>`).join('')}</div>`:'';
+    const name=esc(s.accounts.find(p=>p.id===q.id)?.name||'');
+    const beforeLaunch=['steam','verify','login'].includes(q.phase);
+    const details=q.id?`<div class="playState ${q.phase==='error'?'failed':''}"><strong>${esc(phases[q.phase])} · ${name}</strong><p>${esc(q.note)}</p>${activity}</div>`:'';
+    $('#activeLaunch').innerHTML=details+(playing?`
+      <button class="wide" data-op="cancelPlay">${icon(Square)}${beforeLaunch?'Отменить запуск':'Закончить наблюдение'}</button>`:`
+      ${watch?'<p>CS2 уже открыта. Для нового запуска закройте игру. Открытый матч можно отслеживать через установленный GSI.</p>':''}
+      <button class="primary wide" data-op="play" ${a&&!s.demo?'':'disabled'}>${icon(Play)}${watch?'Следить за CS2':s.demo?'Запуск отключён в демо':'Играть в CS2'}</button>`);
+    if(!playing&&!watch&&!s.demo&&!s.live.gameDir)$('#activeLaunch').innerHTML+='<button data-go="settings" class="subtle wide">Указать папку CS2 для GSI</button>';
   }
   function updatePractice(s){
     const info=$('#profileInfo');
     if(info)info.textContent=s.live.bots?'Scout установлен · ботов '+s.live.bots:'Профиль пока не найден в выбранной папке';
   }
   async function play(id){
-    if(!id)return;
+    if(!id||s.demo)return;
     selected=id;renderKey='';update(s);
-    if(s.demo){go('arena');$('#play').click();notify('Демо запускает только встроенный полигон. Для Steam нужен обычный режим.');return}
-    if(!s.live.gameDir){
+    if(s.live.gamePID){
+      await change('play',{id,watch:true});
+      return;
+    }
+    const request=online.request(id);
+    if(request.gsi&&!s.live.gameDir){
       const gameDir=await window.go.main.App.ChooseDir(true);
-      if(!gameDir)return;
+      if(!gameDir){notify('Для запуска без выбора папки снимите флажок GSI');return}
       await change('settings',{settings:{...s.settings,gameDir}});
     }
-    await change('play',{id,options:{map:$('#dmMap').value,bots:+$('#dmCount').value,difficulty:+$('#dmDifficulty').value},gsi:$('#dmGSI').checked,hint:$('#dmHint').checked});
+    await change('play',request);
   }
+
   function add(){
     form('Добавить аккаунт',`<p>Используйте публичный SteamID64. Пароль и Steam Guard вводятся только в Steam.</p>
       <label class="field">Псевдоним<input name="name" required maxlength="64" placeholder="Например, Основной" autofocus></label>
@@ -174,11 +201,12 @@ export function initDesk(notify,onView){
   }
   $('#profiles').addEventListener('click',async e=>{
     const button=e.target.closest('button');
-    if(!button||busy)return;
+    if(!button||busy||button.disabled)return;
     if(button.dataset.go){go(button.dataset.go);return}
     if(!s)return;
     const id=button.closest('[data-id]')?.dataset.id||selected;
     const op=button.dataset.op;
+    if(!op)return;
     busy=true;
     try{
       if(op==='select'){if(!frozen()){selected=id;update(s)}}

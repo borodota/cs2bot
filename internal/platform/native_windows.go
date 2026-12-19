@@ -152,13 +152,27 @@ func (Windows) OpenSteam(game bool) error {
 	return nil
 }
 
-// StartPractice passes only validated, fixed arguments to Steam's registered
-// local installation. It will not load a map over an already running game.
+// Online and practice are deliberately separate. Only a fixed, validated
+// argument list is handed to the registered Steam installation.
+func (w Windows) StartOnline(target integration.Destination, expected string) error {
+	if !desk.ValidID(expected) {
+		return errors.New("Для запуска нужен проверенный профиль Steam")
+	}
+	args, err := target.LaunchArgs()
+	if err != nil {
+		return err
+	}
+	return w.launch(args, expected)
+}
+
 func (w Windows) StartPractice(options practice.Options, expected string) error {
 	args, err := options.LaunchArgs()
 	if err != nil {
 		return err
 	}
+	return w.launch(args, expected)
+}
+func (w Windows) launch(args []string, expected string) error {
 	state, err := w.Processes()
 	if err != nil {
 		return err
@@ -167,11 +181,11 @@ func (w Windows) StartPractice(options practice.Options, expected string) error 
 		return errors.New("Steam сменил активный профиль. Запуск отменён")
 	}
 	if state.GamePID != 0 {
-		return errors.New("CS2 уже открыта. Для локального запуска закройте игру либо выполните команды в главном меню")
+		return errors.New("CS2 уже открыта. Повторный запуск отменён")
 	}
 	dir := w.SteamDir()
 	if dir == "" {
-		return errors.New("Не найдена установка Steam. Используйте команды в главном меню")
+		return errors.New("Не найдена установка Steam. Запустите клиент вручную")
 	}
 	cmd := exec.Command(filepath.Join(dir, "steam.exe"), args...)
 	cmd.Dir = dir

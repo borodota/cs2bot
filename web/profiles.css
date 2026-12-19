@@ -26,3 +26,17 @@ dialog.large{width:min(725px,94%)}dialog::backdrop{background:#080b0fbd;backdrop
 .twoCol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}.twoCol h3{margin-bottom:13px}.twoCol p{margin:12px 0 0}.twoCol article>.tools{margin-top:16px}
 .logs{padding:5px 20px}.entry{display:grid;grid-template-columns:140px 110px auto;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:14px 0;font-size:13px;overflow-wrap:anywhere}
 .entry:last-child{border:0}.entry time{color:var(--mute);font-size:12px}.entry .pill{text-align:center}.entry .warn{background:#393021;color:#ffdf9a}.entry .error{background:#3e252a;color:#ffc2cb}.entry .ok{background:#29392b;color:var(--lime)}
+.serverTypes{margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:4px;background:#101419;border-radius:11px}
+.serverTypes button{font-size:13px;border:0;background:none;color:var(--mute);min-height:33px;padding:4px 6px}
+.serverTypes button[aria-pressed=true]{background:#293720;color:var(--lime)}
+#groupNote{font-size:12px;margin:0;line-height:1.55}#matchPreferences .line{margin:12px 0 7px}.guide{list-style-position:outside;padding:0 0 0 17px;font-size:13px;line-height:1.55;color:#bbc4cf;margin:8px 0 0}.guide li+li{margin-top:6px}.guide li::marker{font-weight:800;color:var(--lime)}
+.launchPanel h3{margin-bottom:15px}.launchPanel h3 svg{color:var(--lime)}
+#serverPreferences input,#serverList code{font:500 13px var(--mono)}#serverPreferences .subtle{font-size:13px;color:var(--lime);padding-inline:0;margin-top:3px}
+#serverDetails:empty{display:none}.serverFilter{display:grid;grid-template-columns:2fr 3fr;gap:16px}.serverFilter .field{min-width:0}
+#serverList{margin-top:16px;max-height:42vh;overflow:auto;-webkit-user-select:none;user-select:none;min-height:100px;border:1px solid var(--line);border-radius:11px;background:#101419}
+.serverRow{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:11px;cursor:pointer;padding:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.serverRow:first-child{border-top:none}.serverRow small{display:block;color:var(--mute);margin-top:2px}.serverRow code{color:#c6cfd9}
+.serverRow:hover{background:#242932}.serverRow:has(input:checked){background:#2c3b25;color:var(--lime)}#serverList>p{padding:10px 20px}
+.playState.failed{border-color:#5a3f44;background:#302226}.failed strong{color:#ff9797}
+.matchStats{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:14px;text-align:center;font-size:11px;color:#b9c9b0}.matchStats b{font:600 19px var(--mono);display:block;color:var(--fg);margin-bottom:3px}
+@media(max-width:1100px){.profileLayout .tune,.profileLayout .note{padding:15px}.checks label{font-size:12px}.serverTypes button{font-size:12px}}

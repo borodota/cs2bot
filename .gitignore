@@ -17,3 +17,9 @@ __pycache__/
 node_modules/
 test-results/
 /web/generated/
+
+*.maFile
+*.mafile
+*.key
+state.json
+state.json.*

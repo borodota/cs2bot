@@ -56,7 +56,9 @@ func TestVDF(t *testing.T) {
 	}
 	put(t, filepath.Join(dir, "steamapps", "libraryfolders.vdf"), fmt.Sprintf(`"libraryfolders" { "1" { "path" %q "apps" { "730" "5" } } }`, second))
 	if f := FindGame(dir); f != game {
-		t.Fatalf("got %q", f)
+		exe, err := os.Stat(filepath.Join(game, "game", "bin", "win64", "cs2.exe"))
+		cfg, cerr := os.Stat(filepath.Join(game, "game", "csgo", "cfg"))
+		t.Fatalf("got %q expected %q local path=%v valid game=%v exe=%v err=%v cfg=%v error=%v", f, game, LocalRoot(game), IsGame(game), exe, err, cfg, cerr)
 	}
 }
 func TestGSI(t *testing.T) {
@@ -160,4 +162,42 @@ func TestLivePrice(t *testing.T) {
 		t.Fatal(q, e)
 	}
 	t.Logf("Recoil Case %d kopecks", q.Price)
+}
+
+func TestPersonalStatsAndConfigUpgrade(t *testing.T) {
+	key := strings.Repeat("a", 64)
+	r := NewReceiver(key)
+	msg := `{"provider":{"appid":730,"steamid":"76561198000003654"},"auth":{"token":"` + key + `"},"map":{"mode":"deathmatch","name":"de_mirage","phase":"live"},"player":{"steamid":"76561198000003654","activity":"playing","match_stats":{"kills":12,"assists":3,"deaths":4,"score":70}}}`
+	post := func(raw string) Telemetry {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("POST", "http://"+GSIAddress+"/gsi", strings.NewReader(raw)))
+		if rec.Code != 200 {
+			t.Fatal(rec.Code)
+		}
+		return r.Last()
+	}
+	g := post(msg)
+	if g.Stats == nil || g.Stats.Kills != 12 || g.Stats.Score != 70 {
+		t.Fatal(g)
+	}
+	for _, bad := range []string{strings.Replace(msg, "3654", "3655", 1), strings.Replace(msg, "playing", "menu", 1), strings.Replace(msg, "deathmatch", "casual", 1), strings.Replace(msg, "12", "-1", 1)} {
+		if post(bad).Stats != nil {
+			t.Error("wrong totals")
+		}
+	}
+	dir := t.TempDir()
+	legacy := strings.Replace(string(r.config()), "        \"player_match_stats\" \"1\"\n", "", 1)
+	put(t, r.path(dir), legacy)
+	if old, ok := r.ownedConfig(dir); !old || !ok {
+		t.Fatal("old config not recognized")
+	}
+	if err := r.Install(dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if old, ok := r.ownedConfig(dir); old || !ok {
+		t.Fatal("config not upgraded")
+	}
+	if NewReceiver(strings.Repeat("b", 64)).Install(dir, false) == nil {
+		t.Fatal("foreign config overwritten")
+	}
 }

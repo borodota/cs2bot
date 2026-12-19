@@ -55,6 +55,9 @@ func (a *App) Practice(remove bool, bots, skill int) (bool, error) {
 	if a.demo {
 		return false, errors.New("Установка в деморежиме отключена")
 	}
+	if a.service.Snapshot().Play.Active() {
+		return false, errors.New("Сначала завершите запуск матча на вкладке «Аккаунты»")
+	}
 	p, err := (platform.Windows{}).Processes()
 	if err != nil || p.GamePID != 0 {
 		return false, errors.New("Перед изменением конфигурации закройте CS2")
@@ -93,6 +96,9 @@ func (a *App) LaunchPractice(mapName string) error {
 		return errors.New("Деморежим не запускает Steam")
 	}
 	state := a.service.Snapshot()
+	if state.Play.Active() {
+		return errors.New("Сначала завершите запуск матча на вкладке «Аккаунты»")
+	}
 	if state.Run.Mode == desk.Running {
 		return errors.New("Остановите очередь аккаунтов перед тренировкой")
 	}

@@ -11,7 +11,6 @@ import (
 	"github.com/borodota/cs2bot/internal/desk"
 	"github.com/borodota/cs2bot/internal/integration"
 	"github.com/borodota/cs2bot/internal/platform"
-	"github.com/borodota/cs2bot/internal/practice"
 )
 
 type testSystem struct {
@@ -26,8 +25,8 @@ func (p *testSystem) StartSteamFor(id string) error {
 	p.attempts = append(p.attempts, "steam "+id)
 	return nil
 }
-func (p *testSystem) StartPractice(o practice.Options, id string) error {
-	p.attempts = append(p.attempts, "dm "+o.Map+" "+id)
+func (p *testSystem) StartOnline(o integration.Destination, id string) error {
+	p.attempts = append(p.attempts, "dm "+o.Kind+" "+o.Group+" "+o.Address+" "+id)
 	return nil
 }
 func setupLaunch(t *testing.T) (*Service, *testSystem, *int64, PlayRequest) {
@@ -51,7 +50,7 @@ func setupLaunch(t *testing.T) (*Service, *testSystem, *int64, PlayRequest) {
 	st.Accounts = []desk.Account{{ID: id, Name: "Профиль", Enabled: true}}
 	s := &Service{host: host, record: desk.Record{State: st}, now: func() time.Time { return time.Unix(at, 0) }, receiver: integration.NewReceiver(strings.Repeat("a", 64))}
 	s.live.Listening = true
-	return s, host, &at, PlayRequest{ID: id, Options: practice.Default(), Hint: true, GSI: true}
+	return s, host, &at, PlayRequest{ID: id, Target: integration.Destination{Kind: integration.Official, Group: "mg_casualalpha"}, Hint: true, GSI: true}
 }
 
 func TestPlaySelected(t *testing.T) {
@@ -59,7 +58,7 @@ func TestPlaySelected(t *testing.T) {
 	if err := s.beginPlay(r); err != nil {
 		t.Fatal(err)
 	}
-	if s.play.Phase != "steam" || !s.live.GSI || s.live.Bots != 8 {
+	if s.play.Phase != "steam" || !s.live.GSI || s.live.Bots != 0 {
 		t.Fatal(s.play, s.live)
 	}
 	if err := s.beginPlay(r); err == nil {
@@ -83,7 +82,7 @@ func TestPlaySelected(t *testing.T) {
 	}
 	tick(2)
 	tick(3)
-	if fmt.Sprint(host.attempts) != "[steam "+r.ID+" dm de_dust2 "+r.ID+"]" {
+	if fmt.Sprint(host.attempts) != "[steam "+r.ID+" dm official mg_casualalpha  "+r.ID+"]" {
 		t.Fatal(host.attempts)
 	}
 	host.obs.GamePID = 123
@@ -91,7 +90,7 @@ func TestPlaySelected(t *testing.T) {
 	if s.play.Phase != "game" {
 		t.Fatal(s.play)
 	}
-	g := integration.Telemetry{ID: r.ID, Mode: "deathmatch", Map: r.Options.Map, At: *at}
+	g := integration.Telemetry{ID: r.ID, Mode: "deathmatch", Map: "de_dust2", Activity: "playing", At: *at}
 	s.sample(*at, host.obs, g)
 	if s.play.Phase != "dm" || len(s.record.State.History) != 0 {
 		t.Fatal(s.play)
@@ -103,7 +102,7 @@ func TestPlaySelected(t *testing.T) {
 		t.Fatal(s.play)
 	}
 }
-func TestCancelAndRejectPractice(t *testing.T) {
+func TestCancelAndRejectInvalidLaunch(t *testing.T) {
 	s, h, at, r := setupLaunch(t)
 	h.obs.GamePID = 13
 	if s.beginPlay(r) == nil {
@@ -111,7 +110,7 @@ func TestCancelAndRejectPractice(t *testing.T) {
 	}
 	h.obs.GamePID = 0
 	invalid := r
-	invalid.Options.Map = "de_dust2;anything"
+	invalid.Target.Group = "de_dust2;anything"
 	if s.beginPlay(invalid) == nil {
 		t.Fatal("invalid map")
 	}
@@ -124,7 +123,116 @@ func TestCancelAndRejectPractice(t *testing.T) {
 	h.obs = platform.Processes{Steam: true, ID: r.ID}
 	s.sample(*at+20, h.obs, s.receiver.Last())
 	s.sample(*at+30, h.obs, s.receiver.Last())
-	if len(h.attempts) != 1 || s.play.active() {
+	if len(h.attempts) != 1 || s.play.Active() {
 		t.Fatal("cancelled session kept launching")
+	}
+}
+
+func TestNoPracticeInstallOnline(t *testing.T) {
+	for _, kind := range []string{integration.Official, integration.Community} {
+		t.Run(kind, func(t *testing.T) {
+			s, h, at, r := setupLaunch(t)
+			h.obs = platform.Processes{Steam: true, ID: r.ID}
+			if kind == integration.Community {
+				r.Target = integration.Destination{Kind: kind, Address: "104.128.48.8:27115"}
+			}
+			if err := s.beginPlay(r); err != nil {
+				t.Fatal(err)
+			}
+			dir := integration.CSGODir(s.record.State.Settings.GameDir)
+			var files []string
+			if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, e error) error {
+				if e == nil && !d.IsDir() {
+					files = append(files, d.Name())
+				}
+				return e
+			}); err != nil || len(files) != 1 || files[0] != integration.GSIFile {
+				t.Fatal(files, err)
+			}
+			s.sample(*at+4, h.obs, integration.Telemetry{})
+			if len(h.attempts) != 1 || !strings.HasPrefix(h.attempts[0], "dm "+kind+" ") {
+				t.Fatal(h.attempts)
+			}
+			h.obs.GamePID = 123
+			g := integration.Telemetry{ID: r.ID, Activity: "menu", At: *at + 6}
+			s.sample(*at+6, h.obs, g)
+			if s.play.Phase != "menu" {
+				t.Fatal(s.play)
+			}
+			g.Map = "de_ancient"
+			g.Activity = "playing"
+			g.Mode = "competitive"
+			s.sample(*at+7, h.obs, g)
+			if s.play.Phase != "other" {
+				t.Fatal(s.play)
+			}
+			g.Mode = "deathmatch"
+			g.Activity = ""
+			s.sample(*at+8, h.obs, g)
+			if s.play.Phase != "loaded" {
+				t.Fatal(s.play)
+			}
+			g.Activity = "playing"
+			g.Phase = "warmup"
+			s.sample(*at+9, h.obs, g)
+			if s.play.Phase != "warmup" {
+				t.Fatal(s.play)
+			}
+			g.Phase = "live"
+			s.sample(*at+10, h.obs, g)
+			if s.play.Phase != "dm" {
+				t.Fatal(s.play)
+			}
+			g.Phase = "gameover"
+			s.sample(*at+11, h.obs, g)
+			if s.play.Phase != "over" || len(s.record.State.History) != 0 {
+				t.Fatal(s.play)
+			}
+			g.ID = "76561198000003655"
+			s.sample(*at+12, h.obs, g)
+			if s.play.Phase != "mismatch" {
+				t.Fatal(s.play)
+			}
+			g.ID = r.ID
+			s.sample(*at+30, h.obs, g)
+			if s.play.Phase != "game" {
+				t.Fatal("stale telemetry", s.play)
+			}
+			if len(h.attempts) != 1 {
+				t.Fatal("relaunched", h.attempts)
+			}
+		})
+	}
+}
+
+func TestAttachDoesNotLaunchAndOptionalGSI(t *testing.T) {
+	s, h, at, r := setupLaunch(t)
+	r.Watch = true
+	h.obs = platform.Processes{Steam: true, ID: "76561198000003655", GamePID: 123}
+	if s.beginPlay(r) == nil {
+		t.Fatal("wrong account")
+	}
+	h.obs.ID = r.ID
+	if e := s.beginPlay(r); e != nil {
+		t.Fatal(e)
+	}
+	if len(h.attempts) != 0 || s.live.GSI || !s.play.Active() {
+		t.Fatal(h.attempts, s.live)
+	}
+	if _, e := s.Call("cancelPlay", "{}"); e != nil {
+		t.Fatal(e)
+	}
+	r.GSI = false
+	r.Watch = false
+	h.obs.GamePID = 0
+	s.record.State.Settings.GameDir = ""
+	if e := s.beginPlay(r); e != nil {
+		t.Fatal(e)
+	}
+	s.sample(*at+5, h.obs, integration.Telemetry{})
+	h.obs.GamePID = 44
+	s.sample(*at+8, h.obs, integration.Telemetry{ID: r.ID, Mode: "deathmatch", Activity: "playing", Map: "de_mirage", At: *at + 8})
+	if s.play.Phase != "game" || s.live.GSI || len(h.attempts) != 1 {
+		t.Fatal(s.play, h.attempts)
 	}
 }

@@ -23,13 +23,23 @@ import (
 const GSIAddress = "127.0.0.1:37831"
 const GSIFile = "gamestate_integration_dropdesk.cfg"
 
+// Only personal match totals for the verified local player. These are
+// transient counters, never treated as profile XP or proof of a reward.
+type MatchStats struct {
+	Kills   int `json:"kills"`
+	Assists int `json:"assists"`
+	Deaths  int `json:"deaths"`
+	Score   int `json:"score"`
+}
+
 type Telemetry struct {
-	ID       string `json:"id"`
-	Activity string `json:"activity"`
-	Map      string `json:"map"`
-	Mode     string `json:"mode"`
-	Phase    string `json:"phase"`
-	At       int64  `json:"at"`
+	Stats    *MatchStats `json:"stats,omitempty"`
+	ID       string      `json:"id"`
+	Activity string      `json:"activity"`
+	Map      string      `json:"map"`
+	Mode     string      `json:"mode"`
+	Phase    string      `json:"phase"`
+	At       int64       `json:"at"`
 }
 
 func (p Telemetry) Live(at int64) bool { return p.At > 0 && p.At <= at && at-p.At <= 16 }
@@ -72,7 +82,10 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			SteamID string
 		}
 		Map    struct{ Name, Mode, Phase string }
-		Player struct{ SteamID, Activity string }
+		Player struct {
+			SteamID, Activity string
+			Stats             *MatchStats `json:"match_stats"`
+		}
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 128<<10))
 	if err != nil || json.Unmarshal(data, &body) != nil {
@@ -97,6 +110,12 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		activity = norm(body.Player.Activity)
 	}
 	t := Telemetry{ID: body.Provider.SteamID, Activity: activity, Map: norm(body.Map.Name), Mode: norm(body.Map.Mode), Phase: norm(body.Map.Phase), At: time.Now().Unix()}
+	if activity == "playing" && t.DM() && t.Map != "" && body.Player.Stats != nil {
+		m := body.Player.Stats
+		if min(m.Kills, m.Deaths, m.Assists) >= 0 && max(m.Kills, m.Deaths, m.Assists) <= 1000000 && m.Score >= -100000000 && m.Score <= 100000000 {
+			t.Stats = m
+		}
+	}
 	r.mu.Lock()
 	r.last = t
 	r.mu.Unlock()
@@ -117,6 +136,7 @@ func (r *Receiver) config() []byte {
         "provider" "1"
         "map" "1"
         "player_id" "1"
+        "player_match_stats" "1"
     }
 }
 `, GSIAddress, r.key))
@@ -124,15 +144,29 @@ func (r *Receiver) config() []byte {
 
 func (r *Receiver) path(dir string) string { return filepath.Join(dir, "cfg", GSIFile) }
 func (r *Receiver) Installed(dir string) bool {
+	_, ok := r.ownedConfig(dir)
+	return ok
+}
+
+// Recognize the previous release only with this installation's exact key.
+func (r *Receiver) ownedConfig(dir string) (legacy, ok bool) {
 	if dir == "" {
-		return false
+		return false, false
 	}
 	info, err := os.Lstat(r.path(dir))
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return false
+		return false, false
 	}
 	b, err := os.ReadFile(r.path(dir))
-	return err == nil && bytes.Equal(b, r.config())
+	if err != nil {
+		return false, false
+	}
+	cfg := r.config()
+	old := bytes.Replace(cfg, []byte("        \"player_match_stats\" \"1\"\n"), nil, 1)
+	if bytes.Equal(b, old) {
+		return true, true
+	}
+	return false, bytes.Equal(b, cfg)
 }
 
 func (r *Receiver) Install(dir string, remove bool) error {
@@ -142,8 +176,10 @@ func (r *Receiver) Install(dir string, remove bool) error {
 	name := r.path(dir)
 	_, err := os.Lstat(name)
 	if err == nil {
-		if !r.Installed(dir) {
+		if legacy, owned := r.ownedConfig(dir); !owned {
 			return errors.New("Уже существует другая версия " + GSIFile + ". Проверьте её вручную")
+		} else if legacy && !remove {
+			return desk.AtomicWrite(name, r.config())
 		}
 		if remove {
 			r.Reset()

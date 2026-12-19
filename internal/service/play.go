@@ -7,19 +7,19 @@ import (
 	"github.com/borodota/cs2bot/internal/desk"
 	"github.com/borodota/cs2bot/internal/integration"
 	"github.com/borodota/cs2bot/internal/platform"
-	"github.com/borodota/cs2bot/internal/practice"
 )
 
 type launcher interface {
 	StartSteamFor(string) error
-	StartPractice(practice.Options, string) error
+	StartOnline(integration.Destination, string) error
 }
 
 type PlayRequest struct {
-	ID      string           `json:"id"`
-	Options practice.Options `json:"options"`
-	GSI     bool             `json:"gsi"`
-	Hint    bool             `json:"hint"`
+	ID     string                  `json:"id"`
+	Target integration.Destination `json:"target"`
+	GSI    bool                    `json:"gsi"`
+	Hint   bool                    `json:"hint"`
+	Watch  bool                    `json:"watch"`
 }
 type Play struct {
 	PlayRequest
@@ -30,45 +30,57 @@ type Play struct {
 	pid                                     uint32
 }
 
-func (p Play) active() bool { return p.ID != "" && p.Phase != "error" && p.Phase != "ended" }
+func (p Play) Active() bool { return p.ID != "" && p.Phase != "error" && p.Phase != "ended" }
 
 func (s *Service) beginPlay(c PlayRequest) error {
 	if s.demo {
 		return errDemo
 	}
-	if s.play.active() {
+	if s.play.Active() {
 		return errors.New("Уже есть активный запуск. Сначала отмените его")
 	}
 	if s.record.State.Run.Mode == desk.Running {
 		return errors.New("Сначала поставьте очередь на паузу")
 	}
 	a := s.record.State.Account(c.ID)
-	if a == nil || !c.Options.Valid() {
-		return errors.New("Выберите аккаунт, карту, число ботов и сложность")
+	if a == nil {
+		return errors.New("Выберите аккаунт Steam")
 	}
 	obs, err := s.host.Processes()
 	if err != nil {
 		return errors.New("Не удалось проверить процессы Steam и CS2")
 	}
+	now := s.now().Unix()
+	if c.Watch {
+		// A separate user action can attach to an existing game, but cannot
+		// request a connection, install files or launch a second instance.
+		if obs.GamePID == 0 || !obs.Steam || obs.ID != c.ID {
+			return errors.New("Для отслеживания откройте CS2 под выбранным профилем")
+		}
+		s.live.Processes = obs
+		s.play = Play{PlayRequest: PlayRequest{ID: c.ID, Watch: true, GSI: true}, Started: now, pid: obs.GamePID, launchAt: now}
+		s.log("info", a.Name+" · отслеживание уже открытой CS2")
+		s.watchPlay(now, obs, s.receiver.Last())
+		return nil
+	}
+	if _, err = c.Target.LaunchArgs(); err != nil {
+		return err
+	}
 	if obs.GamePID != 0 {
-		return errors.New("CS2 уже открыта. Закройте её перед запуском локального матча")
+		return errors.New("Для нового запуска закройте CS2. Текущий матч можно отслеживать без перезапуска")
 	}
 	app, ok := s.host.(launcher)
 	if !ok {
 		return errors.New("Запуск доступен только на Windows")
 	}
-	s.discover()
-	dir := integration.CSGODir(s.live.GameDir)
-	if dir == "" {
-		return errors.New("В настройках укажите папку Counter-Strike Global Offensive, содержащую game")
-	}
-	if err = c.Options.Apply(dir, false); err != nil {
-		return err
-	}
-	s.live.Bots, s.live.Difficulty = practice.Status(dir)
 	if c.GSI {
 		if !s.live.Listening {
 			return errors.New("Порт GSI занят. Отключите отслеживание или освободите порт 37831")
+		}
+		s.discover()
+		dir := integration.CSGODir(s.live.GameDir)
+		if dir == "" {
+			return errors.New("Для GSI укажите папку Counter-Strike Global Offensive, содержащую game, или отключите отслеживание")
 		}
 		if err = s.receiver.Install(dir, false); err != nil {
 			return err
@@ -86,10 +98,13 @@ func (s *Service) beginPlay(c PlayRequest) error {
 			return err
 		}
 	}
-	now := s.now().Unix()
 	s.play = Play{PlayRequest: c, Started: now}
 	s.live.Processes = obs
-	s.log("info", fmt.Sprintf("%s · локальная тренировка %s, ботов — %d", a.Name, c.Options.Map, c.Options.Bots))
+	target := "DM · настройки подбора Valve"
+	if c.Target.Kind == integration.Community {
+		target = "сервер сообщества · " + c.Target.Address
+	}
+	s.log("info", a.Name+" · "+target)
 	s.watchPlay(now, obs, integration.Telemetry{})
 	return nil
 }
@@ -108,15 +123,17 @@ func (s *Service) playStage(phase, note string) {
 	if phase == "dm" {
 		kind = "ok"
 	}
+	if phase == "over" {
+		s.enqueue(note)
+	}
 	s.log(kind, note)
 }
 
-// This one-profile launch is independent from weekly accounting. It never
-// runs again on restart, never changes registry preferences, and never
-// infers a successful join from just an existing process.
+// This one-profile launch never resumes on restart. A process, an attempted
+// launch or a configured preference is not evidence that a match was joined.
 func (s *Service) watchPlay(at int64, p platform.Processes, g integration.Telemetry) {
 	x := &s.play
-	if !x.active() {
+	if !x.Active() {
 		return
 	}
 	stage := s.playStage
@@ -163,13 +180,17 @@ func (s *Service) watchPlay(at int64, p platform.Processes, g integration.Teleme
 			stage("error", "Нет подключения к Windows")
 			return
 		}
-		err := client.StartPractice(x.Options, x.ID)
-		if err != nil {
+		if err := client.StartOnline(x.Target, x.ID); err != nil {
 			stage("error", err.Error())
 			return
 		}
 		x.launchAt = at
-		stage("start", "Steam получил запрос на запуск локального DM. Ожидаем CS2")
+		s.receiver.Reset()
+		if x.Target.Kind == integration.Community {
+			stage("start", "Steam получил запрос на запуск CS2 с подключением к "+x.Target.Address+". Проверьте подтверждение в клиенте")
+		} else {
+			stage("start", "Запуск CS2 с настройками «Боя насмерть». В игре откройте «Подбор матча» и нажмите «Начать»")
+		}
 		return
 	}
 	if p.GamePID == 0 {
@@ -189,26 +210,39 @@ func (s *Service) watchPlay(at int64, p platform.Processes, g integration.Teleme
 		return
 	}
 	x.hungAt = 0
-	if p.ID != x.ID || g.Live(at) && g.ID != x.ID {
+	if !p.Steam || p.ID != x.ID || x.GSI && g.Live(at) && g.ID != x.ID {
 		stage("mismatch", "Активный профиль отличается от выбранного. Проверьте SteamID")
 		return
 	}
-	if !g.Live(at) {
-		stage("game", "CS2 запущена. Режим не подтверждён через GSI. Проверьте карту и при необходимости выполните exec dropdesk_dm")
+	if !x.GSI {
+		stage("game", "CS2 запущена. Отслеживание режима выключено")
+		return
+	}
+	if !g.Live(at) || (!x.Watch && g.At < x.launchAt) {
+		stage("game", "CS2 запущена. Свежих данных GSI пока нет. Проверьте игру")
 		return
 	}
 	switch {
 	case g.DM() && g.Map != "":
-		if g.Map != x.Options.Map {
-			stage("other", "DM на другой карте. Проверьте, что это ваша локальная тренировка")
-			return
+		switch {
+		case g.Phase == "gameover":
+			stage("over", "Матч на "+g.Map+" завершён. Опыт и награды проверьте в CS2")
+		case g.Phase == "warmup":
+			stage("warmup", "Разминка DM на "+g.Map)
+		case g.Activity == "playing":
+			stage("dm", "CS2 сообщает о вашем участии в Deathmatch на "+g.Map)
+		default:
+			stage("loaded", "Загружена карта DM · "+g.Map+". Участие выбранного игрока пока не подтверждено")
 		}
-		stage("dm", "GSI видит Deathmatch на "+g.Map+". Выберите наблюдение. Загрузку Scout проверьте в консоли")
 	case g.Menu():
-		stage("menu", "CS2 в меню. Если загрузка карты не началась, используйте команды из инструкции ниже")
+		if x.Target.Kind == integration.Community {
+			stage("menu", "CS2 в меню. Если соединение не началось, проверьте доступность сервера и повторите команду connect "+x.Target.Address+" в консоли")
+		} else {
+			stage("menu", "В CS2 откройте «Играть» → «Подбор матча» → «Бой насмерть». Проверьте группу карт и нажмите «Начать». Поиск не виден через GSI")
+		}
 	case g.Map != "":
-		stage("other", "Игра передала другой режим. Проверьте локальную карту и параметры запуска")
+		stage("other", fmt.Sprintf("Карта %s · режим %s. CS2 не подтвердила Deathmatch", g.Map, g.Mode))
 	default:
-		stage("game", "CS2 запущена. Ожидаем события Deathmatch")
+		stage("game", "CS2 открыта. Ожидаем данные карты")
 	}
 }

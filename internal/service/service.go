@@ -278,6 +278,9 @@ type Preferences struct {
 
 func (s *Service) settings(pref Preferences) error {
 	cfg := pref.Settings
+	if s.play.Active() && (cfg.GameDir != s.record.State.Settings.GameDir || cfg.SteamDir != s.record.State.Settings.SteamDir) {
+		return errors.New("Сначала завершите отслеживание запуска DM")
+	}
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
@@ -387,6 +390,16 @@ func (s *Service) Call(op, body string) (string, error) {
 		return nil
 	}
 	encode := func(v any) (string, error) { b, e := json.Marshal(v); return string(b), e }
+	if op == "servers" {
+		if s.demo {
+			return "", errDemo
+		}
+		servers, err := integration.Servers(s.ctx)
+		if err != nil {
+			return "", err
+		}
+		return encode(servers)
+	}
 	if op == "quote" || op == "rank" {
 		if err := decode(&cmd); err != nil {
 			return "", err
@@ -473,7 +486,7 @@ func (s *Service) Call(op, body string) (string, error) {
 		}
 		cmd.ID = strings.TrimSpace(cmd.ID)
 		cmd.Name = strings.TrimSpace(cmd.Name)
-		if s.play.active() && (op == "start" || op == "remove" && cmd.ID == s.play.ID) {
+		if s.play.Active() && (op == "start" || op == "remove" && cmd.ID == s.play.ID) {
 			return "", errors.New("Сначала завершите отслеживание запуска DM")
 		}
 		if err := s.action(op, cmd); err != nil {
@@ -495,6 +508,9 @@ func (s *Service) external(op string) error {
 		s.discover()
 		return nil
 	case "gsiInstall", "gsiRemove":
+		if s.play.Active() {
+			return errors.New("Сначала завершите отслеживание запуска DM")
+		}
 		if !s.live.Listening && op == "gsiInstall" {
 			return errors.New("Порт GSI не открыт. Освободите 37831 и перезапустите DropDesk")
 		}
@@ -506,6 +522,9 @@ func (s *Service) external(op string) error {
 		return nil
 	case "openGame", "openSteam":
 		if op == "openGame" {
+			if s.play.Active() {
+				return errors.New("Идёт отдельный запуск DM")
+			}
 			p, e := s.host.Processes()
 			if e != nil || p.GamePID != 0 || p.ID == "" || p.ID != s.record.State.Run.Current || s.record.State.Run.Mode != desk.Running {
 				return errors.New("Запустите очередь и выберите нужный профиль. CS2 не должна быть уже открыта")
