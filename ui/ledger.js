@@ -31,7 +31,7 @@ export function attach(ui){
        <p>При запуске закрытого клиента подсказка имени входа передаётся параметром -login. Её можно снять в параметрах DM. Имя может быть видно в командной строке процесса.</p>
       </article>
       <article><h3>${icon(ClipboardList)}Сведения</h3>
-       <p>Версия 0.3 · Windows x64</p><p>Данные хранятся в %LOCALAPPDATA%\\DropDesk. В режиме «Демо» учёт ведётся только в памяти.</p>
+       <p>Версия 0.3.1 · Windows x64</p><p>Данные хранятся в %LOCALAPPDATA%\\DropDesk. В режиме «Демо» учёт ведётся только в памяти.</p>
       </article></aside>
     </div></form>`;
   for(const btn of all('[data-dir]')){

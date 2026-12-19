@@ -19,7 +19,16 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-type Windows struct{}
+// The zero value always uses the registered Steam installation. Tests can
+// point a host at a disposable HKCU subkey without changing the real one.
+type Windows struct{ testKey string }
+
+func (w Windows) steamKey() string {
+	if w.testKey != "" {
+		return w.testKey
+	}
+	return `Software\Valve\Steam`
+}
 
 var user32 = windows.NewLazySystemDLL("user32.dll")
 var show = user32.NewProc("IsWindowVisible")
@@ -45,8 +54,8 @@ func Lock(dir string) (func(), error) {
 	return func() { _ = windows.CloseHandle(handle) }, nil
 }
 
-func (Windows) SteamDir() string {
-	key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Valve\Steam`, registry.QUERY_VALUE)
+func (w Windows) SteamDir() string {
+	key, err := registry.OpenKey(registry.CURRENT_USER, w.steamKey(), registry.QUERY_VALUE)
 	if err == nil {
 		defer key.Close()
 		dir, _, _ := key.GetStringValue("SteamPath")
@@ -54,21 +63,27 @@ func (Windows) SteamDir() string {
 			return filepath.Clean(dir)
 		}
 	}
+	if w.testKey != "" {
+		return ""
+	}
 	dir := filepath.Join(os.Getenv("ProgramFiles(x86)"), "Steam")
+	if !integration.LocalRoot(dir) {
+		return ""
+	}
 	if _, err := os.Stat(filepath.Join(dir, "steam.exe")); err == nil {
 		return dir
 	}
 	return ""
 }
 
-func activeSteamID(steamPIDs map[uint32]bool) string {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Valve\Steam\ActiveProcess`, registry.QUERY_VALUE)
+func (w Windows) activeSteamID(steamPIDs map[uint32]bool) string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, w.steamKey()+`\ActiveProcess`, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
 	defer k.Close()
 	pid, _, e := k.GetIntegerValue("pid")
-	if e == nil && !steamPIDs[uint32(pid)] {
+	if e != nil || pid == 0 || pid > 4294967295 || !steamPIDs[uint32(pid)] {
 		return ""
 	}
 	id, _, err := k.GetIntegerValue("ActiveUser")
@@ -109,7 +124,7 @@ func inspectWindow(pid uint32) windowProbe {
 	_ = windows.EnumWindows(findWindow, unsafe.Pointer(&probe))
 	return probe
 }
-func (Windows) Processes() (Processes, error) {
+func (w Windows) Processes() (Processes, error) {
 	var p Processes
 	handle, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -131,7 +146,7 @@ func (Windows) Processes() (Processes, error) {
 		return p, err
 	}
 	if p.Steam = len(steam) > 0; p.Steam {
-		p.ID = activeSteamID(steam)
+		p.ID = w.activeSteamID(steam)
 	}
 	if p.GamePID != 0 {
 		p.Hung = inspectWindow(p.GamePID).hung

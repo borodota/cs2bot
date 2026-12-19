@@ -2,6 +2,8 @@ package integration
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -51,7 +53,7 @@ func TestLiveDirectory(t *testing.T) {
 	if os.Getenv("DROPDESK_LIVE_DIRECTORY") != "1" {
 		t.Skip("requires explicit live check")
 	}
-	rows, e := Servers(context.Background())
+	rows, e := NewDirectory().Servers(context.Background())
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -60,5 +62,64 @@ func TestLiveDirectory(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	t.Log("valid addresses in public catalogue", len(rows))
+	fresh, humans := 0, 0
+	for _, r := range rows {
+		if r.Online != nil {
+			fresh++
+			if r.Online.Humans > 0 {
+				humans++
+			}
+		}
+	}
+	t.Logf("listed %d, fresh %d, reporting humans %d", len(rows), fresh, humans)
+}
+
+const playerCards = `{"ok":true,"demo":false,"api_reachable":true,"stale":false,"cards":[
+{"ip":"104.128.48.8:27115","region":"NA","city":"Chicago","map":"de_mirage","mode":"MultiCFG",
+ "live":{"server_current_users":2,"server_current_bots":8,"server_total_shown_slots":22,"last_seen_timestamp":9999,"freshness":"fresh"}}]}`
+
+func TestReportedOccupancy(t *testing.T) {
+	rows, e := parseCards(strings.NewReader(playerCards), 10000)
+	if e != nil || len(rows) != 1 || rows[0].Online == nil || *rows[0].Online != (Occupancy{Humans: 2, Bots: 8, Capacity: 22, Seen: 9999}) {
+		t.Fatal(rows, e)
+	}
+	for _, replacement := range [][2]string{
+		{`"stale":false`, `"stale":true`},
+		{`"api_reachable":true`, `"api_reachable":false`},
+		{`"fresh"`, `"old"`}, {"9999", "9800"}, {"9999", "10500"},
+		{`"server_current_users":2`, `"server_current_users":null`},
+		{`"server_current_bots":8`, `"server_current_bots":-1`},
+	} {
+		body := strings.Replace(playerCards, replacement[0], replacement[1], 1)
+		rows, e = parseCards(strings.NewReader(body), 10000)
+		if e != nil || len(rows) != 1 || rows[0].Online != nil {
+			t.Errorf("%v returned %v %v", replacement, rows, e)
+		}
+	}
+	for _, bad := range []string{"{", strings.Replace(playerCards, "104.128.48.8", "127.0.0.1", 1), strings.Replace(playerCards, `"demo":false`, `"demo":true`, 1)} {
+		if _, e := parseCards(strings.NewReader(bad), 10000); e == nil {
+			t.Fatal("unusable feed accepted")
+		}
+	}
+}
+
+func TestDirectoryRequest(t *testing.T) {
+	d := NewDirectory()
+	calls := 0
+	d.client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.String() != cardsURL || r.Method != "GET" || r.Body != nil || len(r.Cookies()) != 0 || r.Header.Get("Authorization") != "" {
+			t.Fatalf("unexpected request %v", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(playerCards))}, nil
+	})
+	for i := 0; i < 2; i++ {
+		rows, e := d.Servers(context.Background())
+		if e != nil || len(rows) != 1 || rows[0].Online != nil {
+			t.Fatalf("expected one address with stale counters suppressed %v %v", rows, e)
+		}
+	}
+	if calls != 1 {
+		t.Fatal("expected directory to use its 30-second cache")
+	}
 }

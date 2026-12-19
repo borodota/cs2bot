@@ -43,21 +43,22 @@ type Snapshot struct {
 type saved interface{ Save(desk.Record) error }
 
 type Service struct {
-	play     Play
-	mu       sync.Mutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	now      func() time.Time
-	demo     bool
-	host     platform.Host
-	db       saved
-	record   desk.Record
-	live     live
-	track    tracker
-	market   *integration.Market
-	receiver *integration.Receiver
-	messages chan string
+	play      Play
+	mu        sync.Mutex
+	ctx       context.Context
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
+	now       func() time.Time
+	demo      bool
+	host      platform.Host
+	db        saved
+	record    desk.Record
+	live      live
+	track     tracker
+	directory *integration.Directory
+	market    *integration.Market
+	receiver  *integration.Receiver
+	messages  chan string
 }
 
 func New(disk *desk.Disk, host platform.Host) (*Service, error) {
@@ -67,7 +68,7 @@ func New(disk *desk.Disk, host platform.Host) (*Service, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{host: host, db: disk, ctx: ctx, cancel: cancel, record: r, now: time.Now,
-		market: integration.NewMarket(), receiver: integration.NewReceiver(r.GSIKey), messages: make(chan string, 32)}
+		directory: integration.NewDirectory(), market: integration.NewMarket(), receiver: integration.NewReceiver(r.GSIKey), messages: make(chan string, 32)}
 	s.discover()
 	if err = s.receiver.Listen(ctx); err != nil {
 		s.log("warn", err.Error())
@@ -394,7 +395,7 @@ func (s *Service) Call(op, body string) (string, error) {
 		if s.demo {
 			return "", errDemo
 		}
-		servers, err := integration.Servers(s.ctx)
+		servers, err := s.directory.Servers(s.ctx)
 		if err != nil {
 			return "", err
 		}

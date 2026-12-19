@@ -10,6 +10,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/borodota/cs2bot/internal/desk"
 )
@@ -74,16 +76,111 @@ func PublicServer(address string) bool {
 }
 
 type Server struct {
-	Address string `json:"gs_ip"`
-	City    string `json:"gs_location"`
-	Mode    string `json:"gs_type"`
-	Map     string `json:"gs_map"`
-	Region  string `json:"gs_region"`
+	Online  *Occupancy `json:"online,omitempty"`
+	Address string     `json:"gs_ip"`
+	City    string     `json:"gs_location"`
+	Mode    string     `json:"gs_type"`
+	Map     string     `json:"gs_map"`
+	Region  string     `json:"gs_region"`
+}
+
+// Occupancy comes only from the public operator's cards. Humans and bots
+// are distinct numbers. Never substitute zero for unknown or outdated data.
+type Occupancy struct {
+	Humans   int   `json:"humans"`
+	Bots     int   `json:"bots"`
+	Capacity int   `json:"capacity"`
+	Seen     int64 `json:"seen"`
+}
+
+type Directory struct {
+	mu      sync.Mutex
+	client  *http.Client
+	last    []Server
+	loaded  time.Time
+	lastErr error
+}
+
+func NewDirectory() *Directory { return &Directory{client: client()} }
+
+const cardsURL = "https://warmupserver.net/api/servercards/query.php"
+
+// The user asks for a single list. No background refresh, discovery packets,
+// per-host queries, Steam data, cookies, locations or query strings.
+func (d *Directory) Servers(ctx context.Context) ([]Server, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if time.Since(d.loaded) < 30*time.Second {
+		return d.last, d.lastErr
+	}
+	d.last, d.lastErr = d.load(ctx)
+	d.loaded = time.Now()
+	return d.last, d.lastErr
+}
+
+func (d *Directory) load(ctx context.Context) ([]Server, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, cardsURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", "DropDesk/0.3 (CS2 server selector)")
+	resp, err := d.client.Do(request)
+	if err != nil {
+		return nil, errors.New("Не удалось открыть WarmupServer. Введите адрес вручную")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		if rows, e := parseCards(resp.Body, time.Now().Unix()); e == nil {
+			return rows, nil
+		}
+	} else if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusGone {
+		return nil, errors.New("Онлайн WarmupServer недоступен. Можно вставить адрес вручную")
+	}
+	// The public page still offers the list of addresses if the optional
+	// player count feed changes format. It cannot confirm occupancy.
+	return staticServers(ctx)
+}
+
+func parseCards(r io.Reader, now int64) ([]Server, error) {
+	var response struct {
+		OK        bool `json:"ok"`
+		Demo      bool `json:"demo"`
+		Stale     bool `json:"stale"`
+		Reachable bool `json:"api_reachable"`
+		Cards     []struct {
+			Address                 string `json:"ip"`
+			Region, City, Map, Mode string
+			Live                    *struct {
+				Humans    *int   `json:"server_current_users"`
+				Bots      *int   `json:"server_current_bots"`
+				Capacity  int    `json:"server_total_shown_slots"`
+				At        int64  `json:"last_seen_timestamp"`
+				Freshness string `json:"freshness"`
+			} `json:"live"`
+		} `json:"cards"`
+	}
+	const size = 2 << 20
+	b, err := io.ReadAll(io.LimitReader(r, size+1))
+	if err != nil || len(b) > size || json.Unmarshal(b, &response) != nil || !response.OK || response.Demo || len(response.Cards) > 1000 {
+		return nil, errors.New("Не удалось прочитать текущие данные серверов")
+	}
+	rows := make([]Server, 0, len(response.Cards))
+	for _, c := range response.Cards {
+		s := Server{Address: c.Address, Region: c.Region, City: c.City, Map: c.Map, Mode: c.Mode}
+		l := c.Live
+		if !response.Stale && response.Reachable && l != nil && l.Freshness == "fresh" && l.At >= now-120 && l.At <= now+10 &&
+			l.Humans != nil && l.Bots != nil && min(*l.Humans, *l.Bots) >= 0 && max(*l.Humans, *l.Bots, l.Capacity) <= 128 && l.Capacity > 0 {
+			s.Online = &Occupancy{Humans: *l.Humans, Bots: *l.Bots, Capacity: l.Capacity, Seen: l.At}
+		}
+		rows = append(rows, s)
+	}
+	return validatedServers(rows)
 }
 
 // Read the public list on demand, never execute a page or probe game hosts.
 // No cookies, Steam identifiers, credentials or search terms are sent.
-func Servers(ctx context.Context) ([]Server, error) {
+func staticServers(ctx context.Context) ([]Server, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://warmupserver.net/", nil)
 	if err != nil {
 		return nil, err
@@ -116,6 +213,9 @@ func serverList(r io.Reader) ([]Server, error) {
 	if json.NewDecoder(bytes.NewReader(data)).Decode(&rows) != nil || len(rows) > 1000 {
 		return nil, bad
 	}
+	return validatedServers(rows)
+}
+func validatedServers(rows []Server) ([]Server, error) {
 	seen := map[string]bool{}
 	var result []Server
 	for _, s := range rows {
@@ -129,7 +229,7 @@ func serverList(r io.Reader) ([]Server, error) {
 		result = append(result, s)
 	}
 	if len(result) == 0 {
-		return nil, bad
+		return nil, errors.New("Список пуст. Введите адрес сервера вручную")
 	}
 	return result, nil
 }

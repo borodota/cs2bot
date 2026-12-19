@@ -69,8 +69,18 @@ def simulated_bridge(browser, errors):
       window.launches=[];
       window.go={main:{App:{Call:async(op,raw)=>{
         const v=window.fixture;
-        if(op==='servers')return JSON.stringify([{gs_ip:'104.128.48.8:27115',gs_map:'de_mirage',
-              gs_type:'Headshot only',gs_region:'North America',gs_location:'Chicago'}]);
+        if(op==='servers'){
+          const row={gs_ip:'104.128.48.8:27115',gs_map:'de_mirage',
+              gs_type:'Headshot only',gs_region:'North America',gs_location:'Chicago'};
+          const live={humans:12,bots:1,capacity:22,seen:Math.floor(Date.now()/1000)-12};
+          return JSON.stringify([
+             {...row,online:live},
+             {...row,gs_ip:'104.128.48.8:27215',online:{...live,humans:0,bots:6}},
+             {...row,gs_ip:'104.128.48.8:27315',online:{...live,humans:22,bots:0}},
+             {...row,gs_ip:'104.128.48.8:27415',online:{...live,seen:1234}},
+             {...row,gs_ip:'104.128.48.8:27515'}
+          ]);
+        }
         if(op==='play'){
           const request=JSON.parse(raw);
           window.launches.push(request);
@@ -93,6 +103,15 @@ def simulated_bridge(browser, errors):
     page.click("[data-op=cancelPlay]")
     page.click("#publicDM")
     page.click("#chooseServer")
+    assert page.locator("#serverList label").count() == 1
+    assert "12 / 22" in page.locator("#serverList").inner_text()
+    page.uncheck("#hasRoom")
+    assert page.locator("#serverList label").count() == 2
+    page.uncheck("#hasPlayers")
+    assert page.locator("#serverList label").count() == 5
+    capture(page, "directory-fixture")
+    page.check("#hasPlayers")
+    page.check("#hasRoom")
     page.fill("#filterServer", "mirage")
     page.click("#serverList label")
     page.click("#form [type=submit]")

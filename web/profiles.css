@@ -40,3 +40,7 @@ dialog.large{width:min(725px,94%)}dialog::backdrop{background:#080b0fbd;backdrop
 .playState.failed{border-color:#5a3f44;background:#302226}.failed strong{color:#ff9797}
 .matchStats{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:14px;text-align:center;font-size:11px;color:#b9c9b0}.matchStats b{font:600 19px var(--mono);display:block;color:var(--fg);margin-bottom:3px}
 @media(max-width:1100px){.profileLayout .tune,.profileLayout .note{padding:15px}.checks label{font-size:12px}.serverTypes button{font-size:12px}}
+.directoryToggles{display:flex;align-items:center;gap:22px;margin-top:18px}.directoryToggles .quiet{margin-left:auto}
+.occupancy{font-variant-numeric:tabular-nums;text-align:right}.occupancy b{font-size:13px}.serverRow small{font-size:12px}
+#directoryTip{font-size:12px;margin-top:10px}#serverList{max-height:min(37vh,325px)}
+@media(max-height:740px){#serverList{max-height:28vh}}

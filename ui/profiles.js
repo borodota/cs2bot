@@ -107,7 +107,7 @@ export function initDesk(notify,onView){
     const stamp=JSON.stringify([active,s,selected]);
     if(stamp===renderKey)return;
     renderKey=stamp;
-    $('.version').textContent=s.demo?'ДЕМО':'v0.3 · ALPHA';
+    $('.version').textContent=s.demo?'ДЕМО':'v0.3.1 · ALPHA';
     $('#demoBanner').hidden=!s.demo;
     $('#warning').textContent=s.live.warning;$('#warning').hidden=!s.live.warning;
     if(active==='profiles')drawAccounts();
