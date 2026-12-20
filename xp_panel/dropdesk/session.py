@@ -49,9 +49,10 @@ class Session:
     NO_GAIN_DELAY = 6.0
     UNKNOWN_LIMIT = 7.0
 
-    def __init__(self, mode: Mode, limits: Limits):
+    def __init__(self, mode: Mode, limits: Limits, *, until_rank=False):
         self.mode = mode
         self.limits = limits
+        self.until_rank = until_rank and mode in (Mode.OBSERVE, Mode.SNAPSHOTS)
         self.stage = Stage.CHECK
         self.resume_stage = Stage.CHECK
         self.initial: Reading | None = None
@@ -214,6 +215,11 @@ class Session:
     def _confirm(self, value: Reading, manual=False):
         if self.stage == Stage.CHECK:
             self.initial = self.last = value
+            if self.until_rank:
+                from .domain import LEVEL_XP
+
+                self.limits = Limits(LEVEL_XP - value.xp, self.limits.matches, self.limits.minutes)
+                self._log(f"До следующего ранга осталось {self.limits.goal} XP")
             self.last_manual = manual
             self._log(f"Стартовый замер · {value}")
             if self.mode == Mode.SNAPSHOTS:

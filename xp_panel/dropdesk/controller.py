@@ -122,6 +122,10 @@ class Monitor:
         for i, b in enumerate(self.nav):
             b.setEnabled(not self.inspecting and (not busy or i in (0, 4, 5)))
         self.cal_page.setEnabled(not self.inspecting)
+        rank_mode = self.mode() in (Mode.OBSERVE, Mode.SNAPSHOTS)
+        self.rank_goal.setEnabled(rank_mode)
+        self.rank_text.setVisible(rank_mode and self.rank_goal.isChecked())
+        self.goal.setVisible(not (rank_mode and self.rank_goal.isChecked()))
         self.goal.setEnabled(not self.training())
         self.max_games.setEnabled(not self.snapshots())
         self.cal_page.requirement.setText(
@@ -304,7 +308,7 @@ class Monitor:
         self.last_analysis = None
         self.fragment = None
         self.index = 0
-        self.session = Session(source.mode, limits)
+        self.session = Session(source.mode, limits, until_rank=self.rank_goal.isChecked())
         self.sid = self.db.begin(self.pid, self.session, calibration.map_name)
         self.saved = len(self.session.events)
         self.tracker.clear()

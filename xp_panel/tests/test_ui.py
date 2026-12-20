@@ -268,3 +268,37 @@ def test_local_f8_shortcut_stops_example(desktop, qapp):
     QTest.keyClick(w, Qt.Key.Key_F8)
     qapp.processEvents()
     assert w.session.stage == Stage.STOPPED and w.worker is None
+
+
+def test_dm_confirmed_launch_and_remaining_to_rank(desktop, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from dropdesk import launcher, window
+
+    w = desktop
+    w.db.set_option("warning_v1", "accepted")
+    monkeypatch.setattr(window, "windows", lambda: [])
+    launch = Mock()
+    monkeypatch.setattr(launcher, "launch_deathmatch", launch)
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Cancel)
+    w.launch_dm()
+    launch.assert_not_called()
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+    w.launch_dm()
+    launch.assert_called_once()
+    assert w.rank_goal.isChecked() and w.limits().goal == 5000
+    assert w.worker is None
+
+
+def test_manual_claim_moves_to_unclaimed_local_profile(desktop, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    w = desktop
+    skipped = w.db.add_profile("B")
+    pending = w.db.add_profile("C")
+    w.db.reward(skipped, w.week["start"])
+    w.load_profiles(1)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    w.reward()
+    assert w.pid == pending and not w.target and not w.worker
+    assert w.db.weekly(1)["claimed"] and not w.week["claimed"]

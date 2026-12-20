@@ -104,6 +104,7 @@ class Window(Monitor, QMainWindow):
         main.addLayout(body, 1)
         self.sidebar, left = panel("side", margin=(16, 18, 16, 16), space=10)
         self.sidebar.setFixedWidth(235)
+        root.setMinimumHeight(710)
         body.addWidget(self.sidebar)
         left.addLayout(
             row(
@@ -128,6 +129,12 @@ class Window(Monitor, QMainWindow):
             "Импортировать список профилей DropDesk 0.4",
         )
         left.addWidget(self.import_btn)
+        self.launch_btn = button("Запустить CS2 · DM", "play", self.launch_dm)
+        left.addWidget(self.launch_btn)
+        self.rank_goal = QCheckBox("До ранга · 5 000 XP")
+        self.rank_goal.setToolTip("После первого замера цель равна 5000 минус текущий XP")
+        self.rank_goal.toggled.connect(self.rank_changed)
+        left.addWidget(self.rank_goal)
         self.fields = []
         for label, limit, suffix, tooltip in (
             ("Цель", 200000, " XP", "Желаемый прирост за сессию"),
@@ -145,7 +152,11 @@ class Window(Monitor, QMainWindow):
             field.setAccessibleName(tooltip)
             field.valueChanged.connect(self.update_limits)
             self.fields.append(field)
-            left.addLayout(row(title(label, "body"), None, field))
+            if len(self.fields) == 1:
+                self.rank_text = title("До ранга", "good")
+                left.addLayout(row(title(label, "body"), None, self.rank_text, field))
+            else:
+                left.addLayout(row(title(label, "body"), None, field))
         self.goal, self.max_games, self.minutes = self.fields
         left.addSpacing(5)
         card, week = panel("bar", margin=12, space=7)
@@ -226,6 +237,7 @@ class Window(Monitor, QMainWindow):
         self.tracker.clear()
         p = self.db.profile(self.pid)
         self.loading = True
+        self.rank_goal.setChecked(self.db.option(f"rank_{self.pid}", "0") == "1")
         for f, k in zip(self.fields, ("goal", "cap", "minutes")):
             f.setValue(p[k])
         self.loading = False
@@ -274,9 +286,49 @@ class Window(Monitor, QMainWindow):
             f"Добавлено профилей — {count}. Скопированы только псевдоним и SteamID. База 0.4 не изменена"
         )
 
+    def rank_changed(self, checked):
+        if not self.loading and self.pid and not self.busy():
+            self.db.set_option(f"rank_{self.pid}", int(checked))
+            self.reset_idle()
+
+    def launch_dm(self):
+        if self.busy() or not self.first_start():
+            return
+        from .launcher import launch_deathmatch
+
+        user = self.db.profile(self.pid)
+        name = user["name"] + (f" · {user['legacy_id']}" if user["legacy_id"] else "")
+        dialog = QMessageBox(self)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setWindowTitle("Открыть CS2 через Steam")
+        dialog.setText(
+            f"Вы вошли в Steam под профилем «{name}»?\n\nЗапуск передаст предпочтение Deathmatch и включит цель до следующего ранга. Проверьте режим в игре и начните матч вручную."
+        )
+        dialog.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if dialog.exec() != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            if windows():
+                self.report("CS2 уже открыта. Проверьте профиль и выберите «Бой насмерть» в меню игры.")
+            else:
+                launch_deathmatch()
+        except (OSError, ImportError, WindowError) as exc:
+            self.report(f"Не удалось открыть CS2 через Steam. {exc}")
+            return
+        self.tracker.mode.setCurrentIndex(0)
+        self.rank_goal.setChecked(True)
+        self.target = None
+        self.reset_idle()
+        self.show_page(0)
+
     def limits(self):
         return Limits(
-            self.goal.value(), 1 if self.snapshots() else self.max_games.value(), self.minutes.value()
+            5000
+            if self.rank_goal.isChecked() and self.mode() in (Mode.OBSERVE, Mode.SNAPSHOTS)
+            else self.goal.value(),
+            1 if self.snapshots() else self.max_games.value(),
+            self.minutes.value(),
         )
 
     def update_limits(self, *_):
@@ -321,7 +373,21 @@ class Window(Monitor, QMainWindow):
                 self.db.reward(self.pid, self.week["start"], received)
             except ValueError as exc:
                 self.report(str(exc))
+                return
             self.refresh_week()
+            if received:
+                profiles = self.db.profiles()
+                here = self.users.currentRow()
+                for index in list(range(here + 1, len(profiles))) + list(range(here)):
+                    if not self.db.weekly(profiles[index]["id"])["claimed"]:
+                        self.users.setCurrentRow(index)
+                        self.show_page(0)
+                        self.report(
+                            "Выбран следующий локальный профиль. Смените аккаунт в Steam вручную и проверьте его перед запуском CS2."
+                        )
+                        break
+                else:
+                    self.report("На этой неделе все профили отмечены.")
 
     def settings(self):
         dlg = QDialog(self)

@@ -55,7 +55,7 @@ class TextReader:
         key = "digits" if numeric else language
         if key not in self.apis:
             api = PyTessBaseAPI(
-                path=str(DATA),
+                path="assets/tessdata" if DATA.parent.parent == Path.cwd() else str(DATA),
                 lang="eng" if numeric else language,
                 psm=PSM.SINGLE_LINE if numeric else PSM.SINGLE_BLOCK,
             )

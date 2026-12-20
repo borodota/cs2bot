@@ -211,11 +211,12 @@ class Ledger:
     def _update(self, sid, s, t):
         end = t if s.stage == Stage.STOPPED else None
         updated = self.db.execute(
-            """UPDATE sessions SET stage=?, ended=?, earned=?, elapsed=?, initial=?,
+            """UPDATE sessions SET stage=?, ended=?, goal=?, earned=?, elapsed=?, initial=?,
                             last=?, reason=? WHERE id=? AND ended IS NULL AND mode=?""",
             (
                 s.stage,
                 end,
+                s.limits.goal,
                 s.earned,
                 int(s.elapsed),
                 str(s.initial or ""),

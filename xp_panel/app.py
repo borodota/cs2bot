@@ -13,7 +13,12 @@ def main():
     parser.add_argument("--self-test", type=Path, help="Локальная самопроверка с отчётом JSON")
     args = parser.parse_args()
     if args.self_test:
+        args.self_test = args.self_test.absolute()
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    # The Windows OCR library opens traineddata using narrow paths.
+    # Set the base once, before starting any worker or file dialog.
+    if os.name == "nt":
+        os.chdir(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)))
     from dropdesk.windows import EmergencyKey, use_physical_coordinates
 
     use_physical_coordinates()

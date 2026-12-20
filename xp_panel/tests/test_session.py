@@ -232,3 +232,15 @@ def test_expired_two_bursts_stay_stopped(scenario):
     flow.wait(60)
     s.measure_result()
     assert s.stage == Stage.STOPPED and not s.earned
+
+
+def test_goal_is_remainder_to_rank_and_persisted(ledger):
+    s = Session(Mode.OBSERVE, Limits(goal=5000), until_rank=True)
+    sid = ledger.begin(1, s, "")
+    for n in range(3):
+        s.feed(Observation(n, Stage.MENU, Reading(10, 4700)), n)
+    ledger.save(sid, s)
+    assert s.remaining == 300 and ledger.sessions(1)[0]["goal"] == 300
+    for i, stage in enumerate([Stage.PLAY] * 3 + [Stage.RESULT] * 9, 3):
+        s.feed(Observation(i, stage, Reading(11, 180)), i)
+    assert s.earned == 480 and s.stage == Stage.STOPPED

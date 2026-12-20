@@ -4,6 +4,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -78,6 +79,15 @@ def write_archive(version):
         ):
             if z.getinfo(f"DropDeskXP/{file}").file_size == 0:
                 raise RuntimeError(f"Empty {file}")
+    if sys.platform == "win32":
+        with tempfile.TemporaryDirectory(prefix="Проверка XP ") as folder:
+            with zipfile.ZipFile(dest) as z:
+                z.extractall(folder)
+            portable = Path(folder) / "DropDeskXP" / "DropDeskXP.exe"
+            report = OUT / "portable-check.json"
+            subprocess.run([str(portable), "--self-test", str(report)], check=True, timeout=180, cwd=ROOT)
+            if not json.loads(report.read_text(encoding="utf-8"))["ok"]:
+                raise RuntimeError("Portable launch failed")
     with dest.open("rb") as file:
         sha = hashlib.file_digest(file, "sha256").hexdigest()
     dest.with_suffix(".zip.sha256").write_text(f"{sha}  {dest.name}\n", encoding="ascii")
