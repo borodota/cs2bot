@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>CS2 · Журнал XP</title>
+<style>
+:root{color-scheme:dark;--bg:#111417;--surface:#191d21;--line:#323941;--soft:#aab5bf;--accent:#f6bf66}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f3f5f7;font:15px/1.5 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:28px 20px 60px}header{border-bottom:1px solid var(--line);margin-bottom:20px;padding:8px 0 20px}small,.muted{color:var(--soft)}.eyebrow{display:block;color:var(--accent);font-weight:750;letter-spacing:.12em;text-transform:uppercase}h1{font-size:clamp(34px,6vw,58px);letter-spacing:-.05em;line-height:1;margin:8px 0 10px}h2{font-size:20px;margin:0 0 12px}p{margin:6px 0}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}.grid>div,section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px}.grid b{display:block;font-size:23px}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}section{margin-bottom:12px}.row,form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}label{display:grid;gap:4px;color:var(--soft);font-size:13px}input,select,button{background:#12161a;color:#fff;border:1px solid #47515c;border-radius:8px;padding:9px;min-height:40px;font:inherit;max-width:100%}button{cursor:pointer}button.primary{background:var(--accent);color:#211708;border-color:transparent;font-weight:750}button:hover{filter:brightness(1.13)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.wrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}th{color:var(--soft);font-size:13px}progress{width:95px;accent-color:var(--accent)}#notice{min-height:23px;color:var(--accent)}.hide{display:none}@media(max-width:760px){.cols{grid-template-columns:1fr}.grid{grid-template-columns:1fr 1fr}}
+</style>
+<main><header><small class="eyebrow">Локальная панель · CS2</small><h1>Журнал XP</h1><p class="muted">Ручной учёт прогресса. Без подключения к Steam, паролей и автоматической игры.</p></header>
+<div class="row"><label>Неделя учёта (понедельник–воскресенье)<input type="date" id="week"></label><button id="now">Текущая неделя</button><span id="range"></span></div>
+<div class="grid" id="stats"></div>
+<div class="cols"><section><h2 id="sessionHeading">Записать сессию</h2>
+<form id="session"><label>Аккаунт<select id="account" required></select></label><label>Дата<input id="date" type="date" required></label><label>Получено XP<input id="xp" type="number" min="0" max="1000000" step="1" value="0" required></label><label>Минуты<input id="minutes" type="number" min="1" max="1440" step="1" value="15" required></label><button type="submit" class="primary" id="saveSession">Сохранить</button><button type="button" class="hide" id="cancelSession">Отмена</button></form></section>
+<section><h2>План времени</h2><p class="muted">Оценка для последовательных ручных сессий, без пауз.</p><div class="row"><label>Минут на аккаунт<input id="estimate" type="number" min="1" max="1440" step="1" value="15"></label></div><p id="projections"></p></section></div>
+<section><h2>Аккаунты</h2><form id="accountForm"><label>Название<input id="name" maxlength="60" placeholder="Например, Основной" required></label><label>Личная цель XP на неделю<input id="target" type="number" min="0" max="1000000" step="1" value="0" required></label><button type="submit" class="primary" id="saveAccount">Добавить</button><button type="button" id="cancelAccount" class="hide">Отмена</button></form><div class="wrap"><table><thead><tr><th>Название</th><th>XP</th><th>Цель</th><th>Время</th><th>Настройки</th></tr></thead><tbody id="accounts"></tbody></table></div></section>
+<section><h2>Сессии за неделю</h2><div class="wrap"><table><thead><tr><th>Дата</th><th>Аккаунт</th><th>XP</th><th>Время</th><th>Действия</th></tr></thead><tbody id="sessions"></tbody></table></div></section>
+<section><h2>Резервная копия</h2><p class="muted">Данные сохраняются в этом браузере. Перед сменой браузера или переносом файла скачай копию.</p><div class="row"><button id="backup">Скачать JSON</button><button id="restore">Восстановить из JSON</button><input id="upload" type="file" accept=".json,application/json" hidden></div></section><p role="status" id="notice"></p>
+</main><script>
+'use strict';
+const $=id=>document.getElementById(id), key='cs2-xp-journal-v1', fmt=new Intl.NumberFormat('ru-RU'), uid=()=>globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+Math.random().toString(36).slice(2);
+const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const day=s=>new Date(s+'T12:00:00'), move=(s,n)=>{const d=day(s);d.setDate(d.getDate()+n);return iso(d)}, monday=s=>move(s,-((day(s).getDay()+6)%7));
+const validDate=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(+day(s))&&iso(day(s))===s;
+const integer=(n,max,min=0)=>Number.isInteger(n)&&n>=min&&n<=max;
+const duration=n=>n<60?n+' мин':Math.floor(n/60)+' ч'+(n%60?' '+n%60+' мин':'');
+const el=(tag,t)=>{const node=document.createElement(tag);if(t!==undefined)node.textContent=t;return node};
+const msg=t=>{$('notice').textContent=t};
+function validate(s){
+ if(!s||s.version!==1||!Array.isArray(s.accounts)||s.accounts.length>200||!Array.isArray(s.sessions)||s.sessions.length>50000)throw Error('Это не резервная копия журнала XP.');
+ const ids=new Set(),sid=new Set();
+ for(const a of s.accounts){if(!a||typeof a.id!=='string'||!a.id||ids.has(a.id)||typeof a.name!=='string'||!a.name.trim()||a.name.length>60||!integer(a.target,1000000))throw Error('Некорректный аккаунт в копии.');ids.add(a.id)}
+ for(const x of s.sessions){if(!x||typeof x.id!=='string'||!x.id||sid.has(x.id)||!ids.has(x.account)||!validDate(x.date)||!integer(x.xp,1000000)||!integer(x.minutes,1440,1))throw Error('Некорректная сессия в копии.');sid.add(x.id)}
+ return s;
+}
+let state={version:1,accounts:Array.from({length:8},(_,i)=>({id:uid(),name:'Аккаунт '+(i+1),target:0})),sessions:[]}, editA=null,editS=null;
+try{const raw=localStorage.getItem(key);if(raw)state=validate(JSON.parse(raw))}catch(e){msg('Сохранённые данные недоступны. Можно восстановить их из копии.')}
+let selectedWeek=monday(iso(new Date()));$('week').value=selectedWeek;$('date').value=iso(new Date());
+function save(message){try{localStorage.setItem(key,JSON.stringify(state));msg(message)}catch(e){msg('Браузер не сохранил изменения. Скачай резервную копию перед закрытием.')}render()}
+function row(container,values){const tr=el('tr');for(const v of values){const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td)}container.append(tr)}
+function buttons(spec){const box=el('div');box.className='row';for(const [title,action] of spec){const b=el('button',title);b.type='button';b.onclick=action;box.append(b)}return box}
+function addEmpty(container,n,t){const tr=el('tr'),td=el('td',t);td.colSpan=n;tr.append(td);container.append(tr)}
+function render(){
+ const end=move(selectedWeek,6);$('range').textContent=day(selectedWeek).toLocaleDateString('ru-RU')+' – '+day(end).toLocaleDateString('ru-RU');
+ const sessions=state.sessions.filter(x=>x.date>=selectedWeek&&x.date<=end), totals=new Map();
+ for(const s of sessions){const a=totals.get(s.account)||{xp:0,minutes:0};a.xp+=s.xp;a.minutes+=s.minutes;totals.set(s.account,a)}
+ const xp=sessions.reduce((a,x)=>a+x.xp,0),min=sessions.reduce((a,x)=>a+x.minutes,0);
+ const goals=state.accounts.filter(a=>a.target>0), reached=goals.filter(a=>(totals.get(a.id)?.xp||0)>=a.target).length;
+ $('stats').replaceChildren();for(const [value,title] of [[fmt.format(xp),'XP за неделю'],[duration(min),'Время за неделю'],[sessions.length,'Сессий'],[reached+' / '+goals.length,'Целей выполнено']]){const card=el('div');card.append(el('b',value),el('small',title));$('stats').append(card)}
+ const chosen=$('account').value;$('account').replaceChildren();
+ for(const a of state.accounts){const o=el('option',a.name);o.value=a.id;$('account').append(o)}
+ if(state.accounts.some(a=>a.id===chosen))$('account').value=chosen;
+ $('account').disabled=!state.accounts.length;$('saveSession').disabled=!state.accounts.length;
+ $('accounts').replaceChildren();for(const a of state.accounts){const t=totals.get(a.id)||{xp:0,minutes:0};const goal=el('div',a.target?fmt.format(t.xp)+' / '+fmt.format(a.target)+' ': 'Не задана');if(a.target){const p=el('progress');p.max=a.target;p.value=t.xp;p.setAttribute('aria-label','Прогресс '+a.name);goal.append(p)}row($('accounts'),[a.name,fmt.format(t.xp),goal,duration(t.minutes),buttons([['Изменить',()=>loadAccount(a)],['Удалить',()=>{if(confirm('Удалить аккаунт и все его сессии?')){state.accounts=state.accounts.filter(x=>x.id!==a.id);state.sessions=state.sessions.filter(x=>x.account!==a.id);resetAccount();resetSession();save('Аккаунт удалён.')}}]])])}
+ if(!state.accounts.length)addEmpty($('accounts'),5,'Добавь первый аккаунт.');
+ const names=new Map(state.accounts.map(a=>[a.id,a.name]));$('sessions').replaceChildren();
+ for(const s of sessions.slice().sort((a,b)=>b.date.localeCompare(a.date))){row($('sessions'),[day(s.date).toLocaleDateString('ru-RU'),names.get(s.account),fmt.format(s.xp),duration(s.minutes),buttons([['Изменить',()=>loadSession(s)],['Удалить',()=>{if(confirm('Удалить запись?')){state.sessions=state.sessions.filter(x=>x.id!==s.id);if(editS===s.id)resetSession();save('Запись удалена.')}}]])])}
+ if(!sessions.length)addEmpty($('sessions'),5,'На этой неделе записей пока нет.');
+ project();
+}
+function project(){const n=Number($('estimate').value);$('projections').textContent=integer(n,1440,1)?[8,40,80].map(a=>a+' аккаунтов: '+duration(a*n)).join('  ·  '):'Укажи от 1 до 1440 минут.'}
+function loadAccount(a){editA=a.id;$('name').value=a.name;$('target').value=a.target;$('saveAccount').textContent='Сохранить';$('cancelAccount').classList.remove('hide');$('name').focus()}
+function resetAccount(){editA=null;$('accountForm').reset();$('saveAccount').textContent='Добавить';$('cancelAccount').classList.add('hide')}
+function loadSession(s){editS=s.id;$('account').value=s.account;$('date').value=s.date;$('xp').value=s.xp;$('minutes').value=s.minutes;$('sessionHeading').textContent='Изменить сессию';$('cancelSession').classList.remove('hide');$('xp').focus()}
+function resetSession(){editS=null;$('sessionHeading').textContent='Записать сессию';$('cancelSession').classList.add('hide')}
+$('cancelAccount').onclick=resetAccount;$('cancelSession').onclick=()=>{resetSession();$('session').reset();$('date').value=iso(new Date())};
+$('accountForm').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim(),target=Number($('target').value);if(!name||!integer(target,1000000))return;if(editA){Object.assign(state.accounts.find(x=>x.id===editA),{name,target})}else{if(state.accounts.length>=200){msg('Лимит: 200 аккаунтов.');return}state.accounts.push({id:uid(),name,target})}resetAccount();save('Аккаунт сохранён.')};
+$('session').onsubmit=e=>{e.preventDefault();const account=$('account').value,date=$('date').value,xp=Number($('xp').value),minutes=Number($('minutes').value);if(!state.accounts.some(x=>x.id===account)||!validDate(date)||!integer(xp,1000000)||!integer(minutes,1440,1))return;const s={id:editS||uid(),account,date,xp,minutes};if(editS)state.sessions=state.sessions.map(x=>x.id===editS?s:x);else{if(state.sessions.length>=50000){msg('Лимит: 50 000 сессий.');return}state.sessions.push(s)}resetSession();$('xp').value=0;selectedWeek=monday(date);$('week').value=selectedWeek;save('Сессия сохранена.')};
+$('now').onclick=()=>{$('week').value=selectedWeek=monday(iso(new Date()));render()};
+$('week').onchange=()=>{if(validDate($('week').value)){$('week').value=selectedWeek=monday($('week').value);render()}};
+$('estimate').oninput=project;
+$('backup').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'})),a=el('a');a.href=url;a.download='cs2-xp-'+iso(new Date())+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+$('restore').onclick=()=>$('upload').click();
+$('upload').onchange=async()=>{const file=$('upload').files[0];$('upload').value='';if(!file)return;try{if(file.size>15000000)throw Error('Копия слишком большая.');const data=validate(JSON.parse(await file.text()));if(confirm('Заменить текущий журнал данными из этой копии?')){state=data;resetAccount();resetSession();save('Копия восстановлена.')}}catch(e){msg('Не удалось восстановить: '+e.message)}};
+render();
+</script></html>
