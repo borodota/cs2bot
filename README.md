@@ -1,5 +1,11 @@
 # DropDesk · CS2 для Windows 11 и 10 x64
 
+## [DropDesk XP · новая панель учёта опыта](xp_panel/README.md)
+
+Для проверки автоматического чтения ранга и XP откройте [инструкцию](xp_panel/README.md) и [сборки Windows x64](https://github.com/borodota/cs2bot/actions/workflows/dropdesk-xp-windows.yml). В артефактах успешного запуска выберите **DropDeskXP-Windows-x64**. Новый файл называется `DropDeskXP.exe`. Это отдельное приложение для наблюдения и разбора записей. Матч проводит пользователь. [Сверка с ТЗ](xp_panel/docs/COMPARISON.md) · [Проверки и ограничения](xp_panel/docs/TESTING.md).
+
+## DropDesk 0.4.0
+
 ## [Скачать DropDesk.exe для Windows x64](https://github.com/borodota/cs2bot/raw/refs/heads/test/dropdesk-windows/downloads/DropDesk.exe)
 
 [Файл в репозитории](downloads/DropDesk.exe) · [SHA-256](downloads/SHA256SUMS) · [Ограничения и архитектура](docs/FEASIBILITY.md) · [Проверка сборки](docs/TESTING.md)

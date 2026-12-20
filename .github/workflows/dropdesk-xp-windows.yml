@@ -1,0 +1,61 @@
+name: DropDesk XP Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "xp_panel/**"
+      - ".github/workflows/dropdesk-xp-windows.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: xp_panel
+    env:
+      PYTHONUTF8: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            xp_panel/requirements.txt
+            xp_panel/requirements-build.txt
+      - name: Install pinned dependencies
+        run: .\setup.ps1
+      - name: Test, build and run the offline EXE check
+        run: .\build.ps1
+      - name: Upload the portable application and SHA-256
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropDeskXP-Windows-x64
+          path: |
+            xp_panel/release/*.zip
+            xp_panel/release/*.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload diagnostic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropDeskXP-tests
+          path: |
+            xp_panel/release/*.json
+            xp_panel/release/*.xml
+            xp_panel/build/DropDeskXP/warn-DropDeskXP.txt
+          if-no-files-found: ignore
+          retention-days: 14
