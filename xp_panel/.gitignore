@@ -1,0 +1,11 @@
+/.venv/
+/dist/
+/build/
+/release/
+/.pytest_cache/
+/.ruff_cache/
+*.sqlite*
+*.py[cod]
+*.onnx
+*.coverage
+__pycache__/
